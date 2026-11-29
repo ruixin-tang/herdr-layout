@@ -185,3 +185,5 @@ Outside Herdr:
 - 27 Nov: support duty swaps: ~/.config/my-work/duty.json ({ "2026-11-27": false, "2026-11-30": true }) wins over the Dev-support calendar for that day (my-tickets, loadMeetings). Not in the backup (that folder holds the NS key). The calendar itself was not changed.
 - 27 Nov: sick day: `herdr-app do forest-sprite.sick` excuses the last working day (streak as before, today goes on from it); "Niet vandaag" now keeps the lost streak as dutch.lost; `forest-sprite.streak-<n>` sets it by hand. Ruixin was sick on 26 Nov: streak put back to 6 (their number), last = 26 Nov.
 - 27 Nov: seen: a real calendar sync at 09:38 kept duty off for today although the calendar still has Ruixin on it. Not seen: Monday coming on by itself.
+
+- 29 Nov: Dutch only on working days. In the weekend the fox does not open the morning quiz, shows no word bubble and makes no word list (`workday()` in forest-sprite). Friday's words are quizzed on Monday. `herdr-app do forest-sprite.refresh` still opens the quiz by hand on any day. Seen: check passed, no errors after reload. Not seen: Monday's quiz opening by itself.

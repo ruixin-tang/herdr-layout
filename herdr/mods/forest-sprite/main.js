@@ -52,6 +52,9 @@ const WORD_EVERY = 20, REFRESH_UNTIL = 12;
 const U = 56 / 64, EYES = [20, 36];
 const LAPTOP = 1800, COMPACT = [["crew", 260, 160], ["panel", 368, 312]];
 
+// Dutch is for working days: no words, no quiz and no list in the weekend.
+const workday = () => new Date().getDay() % 6 !== 0;
+
 export default class ForestSprite extends View {
   init(_props, cx) {
     this.meetings = []; this.quiet = localStorage.getItem("quiet") ?? "";
@@ -210,7 +213,7 @@ export default class ForestSprite extends View {
   // says why a try failed.
   words() {
     const day = new Date().toDateString();
-    if (this.wordsDay === day || this.wordsBusy || Date.now() - (this.wordsTried ?? 0) < 30 * 60000) return;
+    if (!workday() || this.wordsDay === day || this.wordsBusy || Date.now() - (this.wordsTried ?? 0) < 30 * 60000) return;
     this.wordsBusy = true; this.wordsTried = Date.now();
     exec("sh", [`${appHome()}/mods/dutch/words.sh`, appHome()], { timeout: 120000 })
       .then((r) => { if (r.code === 0) this.wordsDay = day; }).catch(() => null).finally(() => { this.wordsBusy = false; });
@@ -218,10 +221,11 @@ export default class ForestSprite extends View {
 
   // Yesterday's words as a quiz, first thing: once by itself on a day after a lesson, in the
   // morning and not into a meeting. Esc is fine; `forest-sprite.refresh` asks again.
+  // Not in the weekend: Friday's words wait for Monday.
   refresh(asked = false) {
     const s = shared("dutch") ?? {}, now = new Date(), day = now.toDateString();
     if (!(this.learned ?? []).length || (!asked && shared("layout") !== LAYOUT)) return;
-    const due = s.learned && s.learned !== day && s.refreshed !== day && s.refreshAsked !== day && now.getHours() < REFRESH_UNTIL;
+    const due = workday() && s.learned && s.learned !== day && s.refreshed !== day && s.refreshAsked !== day && now.getHours() < REFRESH_UNTIL;
     if (!asked && (!due || this.meetings.some((m) => m.start - SOON < now && now < m.end))) return;
     openOverlay({ mod: "dutch", kind: "dialog", width: 760, height: 620, props: { refresh: true } });
   }
@@ -337,7 +341,7 @@ export default class ForestSprite extends View {
     if (first) return { art: first.color === "done" ? "happy" : first.color === "dim" ? "idle" : "alert", bubble: first.tag, color: first.color, tip: `In the list beside me: ${first.text}`, bob: 800, go: null };
     // A word from my last lesson: hover to see whether I still know it.
     const minute = Math.floor(Date.now() / 60000), word = (this.learned ?? [])[Math.floor(minute / WORD_EVERY) % Math.max(1, (this.learned ?? []).length)];
-    if (word && minute % WORD_EVERY === 0) return { art: "idle", bubble: "NL", color: "accent", say: word.nl, tip: [word.zh, word.en].filter(Boolean).join(" · "), bob: 1200, go: null };
+    if (word && workday() && minute % WORD_EVERY === 0) return { art: "idle", bubble: "NL", color: "accent", say: word.nl, tip: [word.zh, word.en].filter(Boolean).join(" · "), bob: 1200, go: null };
     const done = list.find((a) => a.status === "done");
     if (done) return { art: "happy", bubble: "✓", color: "done", tip: done.title, bob: 900, go: () => run("pane.focus", { pane: done.pane }) };
     const working = list.filter((a) => a.status === "working").length;
