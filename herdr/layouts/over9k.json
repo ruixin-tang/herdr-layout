@@ -281,12 +281,12 @@
   ],
   "background": {
     "gradient": [
-      "#304521",
-      "#0a0c0a"
+      "#0e2e38",
+      "#050d10"
     ],
     "angle": 165
   },
-  "theme": "sheikah-dusk",
+  "theme": "sheikah",
   "terminal_padding": [
     14,
     12
