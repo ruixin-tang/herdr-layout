@@ -187,3 +187,5 @@ Outside Herdr:
 - 27 Nov: seen: a real calendar sync at 09:38 kept duty off for today although the calendar still has Ruixin on it. Not seen: Monday coming on by itself.
 
 - 29 Nov: Dutch only on working days. In the weekend the fox does not open the morning quiz, shows no word bubble and makes no word list (`workday()` in forest-sprite). Friday's words are quizzed on Monday. `herdr-app do forest-sprite.refresh` still opens the quiz by hand on any day. Seen: check passed, no errors after reload. Not seen: Monday's quiz opening by itself.
+
+- 30 Nov: Dutch at home can be cut short. Button "Kort vandaag (8 min, geen woorden en luisteren)" while the Journaal plays: the lesson becomes the office one (8 minutes from when the video started, then done, streak counts). In the quiz or the listening part the button reads "Stop hier (telt mee)" and ends the lesson at once, counted. Not in the demo, not at the office. Seen: check passed only. Not seen: a click on either button in a real lesson.

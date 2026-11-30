@@ -165,6 +165,15 @@ export default class Dutch extends View {
     closeOverlay(props().overlay);
   }
 
+  // "Kort vandaag": the lesson at home without its extra parts, as at the office. Still watching:
+  // WATCH minutes from the start and then done. Already in the quiz or listening: done now.
+  short() {
+    const s = shared(KEY()) ?? {};
+    if (s.stage !== "watch") { this.set({ plan: "office" }); cover("close"); return this.finish(); }
+    this.set({ plan: "office", watchMs: T().watch });
+    cover("stop"); this.enter();
+  }
+
   // Esc, or anything else that closes it: the sprite reads this as a snooze. The other screens come back.
   async close() { if (props()?.look || props()?.refresh) return; this.set({ closedAt: Date.now() }); cover("stop"); if (demo()) cover("close"); }
 
@@ -246,6 +255,7 @@ export default class Dutch extends View {
           .when(stage === "watch" && !demo(), (el) => el.child(h_flex().gap(2).items_center()
             .child(div().text_size(11).text_color(t.dim).child("Later:"))
             .children([[15, "15 min"], [30, "30 min"], [60, "1 uur"]].map(([m, label]) => this.button(`dutch-later-${m}`, label, t, () => { this.later(m); })))))
+          .when(home && !demo(), (el) => el.child(this.button("dutch-short", stage === "watch" ? "Kort vandaag (8 min, geen woorden en luisteren)" : "Stop hier (telt mee)", t, (_e, cx) => { this.short(); cx.notify(); })))
           .child(this.button("dutch-skip", this.armed ? (kept ? `Zeker? Je reeks van ${streak} stopt. Klik nog een keer.` : "Zeker? Klik nog een keer.") : "Niet vandaag (skip)", t, (_e, cx) => {
             if (!this.armed) { this.armed = true; cx.notify(); return; }
             // `lost`: what the streak was, for when the day turns out to be a sick day (the sprite's "sick").
