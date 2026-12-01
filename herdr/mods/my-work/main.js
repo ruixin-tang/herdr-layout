@@ -113,14 +113,19 @@ export default class MyWork extends View {
     const ticketRows = this.tickets.map((x) => {
       const pr = this.ticketPrs[x.id] ?? null;
       if (pr && reviews.some((p) => p.url === pr.url && p.side === "action")) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "action", meta: `${ROLE[x.role]} · review requested`, people: people(x), pr, ticket: true, role: "reviewer" };
-      return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, ...(pr ? [String(pr.number)] : [])], url: x.url, title: x.title, side: ticketSide(x), meta: `${ROLE[x.role]} · ${x.status}`, people: people(x), pr, ticket: true, role: x.role };
+      // My ticket with an open PR of mine: GitHub says whose move it is, not the ticket's status
+      // (DIL-1271 stood in Doing while its PR was waiting for the reviewer).
+      const own = x.role === "owner" && pr ? this.prs.find((p) => p.url === pr.url && p.role !== "reviewer" && !p.merged) : null;
+      return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, ...(pr ? [String(pr.number)] : [])], url: x.url, title: x.title, side: own ? own.side : ticketSide(x), meta: `${ROLE[x.role]} · ${x.status}${own ? ` · PR: ${own.meta.toLowerCase()}` : ""}`, people: people(x), pr, ticket: true, role: x.role };
     });
     return [...ticketRows, ...reviews.filter((p) => !ticketRows.some((x) => x.pr?.url === p.url)), ...this.prs.filter((p) => p.steps)];
   }
 
   // Everything in "Requires my action" over both tabs, each with the tab it shows in.
   actionItems() {
-    return [...this.rows().map((x) => ({ ...x, tab: "tickets" })), ...this.prs.filter((p) => p.role !== "reviewer" && !p.steps).map((x) => ({ ...x, tab: "prs" }))].filter((x) => x.side === "action");
+    // A PR that already shows on its ticket's row counts once.
+    const rows = this.rows();
+    return [...rows.map((x) => ({ ...x, tab: "tickets" })), ...this.prs.filter((p) => p.role !== "reviewer" && !p.steps && !rows.some((x) => x.pr?.url === p.url)).map((x) => ({ ...x, tab: "prs" }))].filter((x) => x.side === "action");
   }
 
   // What is new for me: a row that came into "Requires my action" since my last look. It keeps
