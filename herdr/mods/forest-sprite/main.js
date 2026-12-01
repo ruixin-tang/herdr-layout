@@ -104,8 +104,6 @@ export default class ForestSprite extends View {
     this.trainer = new Trainer();
     if (!checking()) cx.timer.every(1000, (cx) => { if (this.trainer.over()) cx.notify(); });
     if (!checking()) cx.timer.every(2000, () => this.post());
-    // The count already seen: only a rise wakes the sprite, not the standing pile.
-    this.seen = Number(localStorage.getItem("seen") ?? -1);
   }
 
   backup() {
@@ -259,8 +257,6 @@ export default class ForestSprite extends View {
     return m && `${m.title}@${m.start}` !== this.quiet ? m : null;
   }
 
-  see(n) { this.seen = n; localStorage.setItem("seen", String(n)); }
-
   // Everything that wants me, most pressing first: { id, tag, color, text, acts: [{ key, label, go }] }.
   notices() {
     const sample = (id, tag, color, text, acts) => ({ id, tag, color, text, acts: acts.map((label, i) => ({ key: String(i), label, go: () => { this.sample = false; } })) });
@@ -303,13 +299,16 @@ export default class ForestSprite extends View {
     if (train && train !== this.quietTrain) add("train", "NS", "blocked", train, [["quiet", "Quiet", () => { this.quietTrain = train; }]]);
     const nudge = shared("train.nudge");
     if (nudge?.day === today && localStorage.getItem("nudged") !== nudge.day) add("nudge", "go", "accent", nudge.text, [["ok", "OK", () => { localStorage.setItem("nudged", nudge.day); }]]);
-    // Only a rise in "Requires my action" is news, not the standing pile.
-    const todo = Number(shared("my-work.action") ?? 0);
-    if (this.seen < 0 || todo < this.seen) this.see(todo);
-    if (todo > this.seen) add("todo", `+${todo - this.seen}`, "blocked", `${todo - this.seen} new for you in My work`, [["show", "Show", () => {
-      this.see(todo);
-      run("layout.select", { stack: "panel-body", child: "my-work" }); run("layout.show", { id: "panel" });
-    }]]);
+    // New in "Requires my action" (the my-work mod keeps the list and marks the same rows "new").
+    // "Show" quiets this notice for these rows; the marks stay there until I click them.
+    const fresh = shared("my-work.new") ?? [], key = fresh.map((x) => x.url).sort().join(" ");
+    if (fresh.length && key !== localStorage.getItem("quietNew")) {
+      const where = fresh[0].tab === "prs" ? "PRs" : "Tickets";
+      add("todo", `+${fresh.length}`, "blocked", fresh.length === 1 ? `New for you (${where} tab): ${fresh[0].title.slice(0, 70)}` : `${fresh.length} new for you in My work, marked "new". First: ${fresh[0].title.slice(0, 50)} (${where} tab)`, [["show", "Show", () => {
+        localStorage.setItem("quietNew", key);
+        run("layout.select", { stack: "panel-body", child: "my-work" }); run("layout.show", { id: "panel" });
+      }]]);
+    }
     return list;
   }
 

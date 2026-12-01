@@ -57,6 +57,8 @@ type Row = {
   is_owner: number | null
   is_reviewer: number | null
   is_pairbuddy: number | null
+  owner: string | null
+  reviewer: string | null
 }
 
 type GhPr = {
@@ -82,6 +84,31 @@ const parse = (result: McpToolResult): unknown => {
 const roleOf = (row: Row): Role =>
   row.is_owner ? 'owner' : row.is_reviewer ? 'reviewer' : 'pairbuddy'
 
+// First names of the people in a person column ('["user://<id>"]'), for the Herdr panel's
+// "Reviewer: ..." line. A name is asked from Notion once per session.
+const NAMES = new Map<string, string>()
+const namesOf = async ($: EngineInterface, column: string | null): Promise<string | null> => {
+  const ids = [...(column ?? '').matchAll(/user:\/\/([0-9a-f-]+)/g)].map(match => match[1])
+  const names: string[] = []
+  for (const id of ids) {
+    if (!NAMES.has(id)) {
+      try {
+        const found = parse(await $.mcp.call(NOTION, 'notion-get-users', { user_id: id })) as {
+          results: { name?: string }[]
+        }
+        const name = found.results[0]?.name?.split(' ')[0]
+        if (name) NAMES.set(id, name)
+      } catch {
+        // No name this round: the ticket shows without it, the next sync asks again.
+      }
+    }
+    const name = NAMES.get(id)
+    if (name) names.push(name)
+  }
+
+  return names.length ? names.join(', ') : null
+}
+
 const loadTickets = async ($: EngineInterface): Promise<Ticket[]> => {
   const self = parse(await $.mcp.call(NOTION, 'notion-get-self', {})) as {
     user: { id: string }
@@ -89,6 +116,7 @@ const loadTickets = async ($: EngineInterface): Promise<Ticket[]> => {
   const me = `%${self.user.id}%`
   const statuses = OPEN_STATUSES.map(() => '?').join(', ')
   const query = `SELECT url, "userDefined:ID" AS id, "Task summary" AS title, "Status" AS status,
+      "Owner" AS owner, "Reviewer" AS reviewer,
       "Owner" LIKE ? AS is_owner, "Reviewer" LIKE ? AS is_reviewer, "Pairbuddy" LIKE ? AS is_pairbuddy
     FROM "${TICKETS}"
     WHERE "Status" IN (${statuses})
@@ -105,13 +133,20 @@ const loadTickets = async ($: EngineInterface): Promise<Ticket[]> => {
     }),
   ) as { results: Row[] }
 
-  return answer.results.map(row => ({
-    id: row.id,
-    url: row.url,
-    title: row.title ?? '(untitled)',
-    status: row.status,
-    role: roleOf(row),
-  }))
+  const tickets: Ticket[] = []
+  for (const row of answer.results) {
+    tickets.push({
+      id: row.id,
+      url: row.url,
+      title: row.title ?? '(untitled)',
+      status: row.status,
+      role: roleOf(row),
+      owner: await namesOf($, row.owner),
+      reviewer: await namesOf($, row.reviewer),
+    })
+  }
+
+  return tickets
 }
 
 const loadPrs = async ($: EngineInterface): Promise<Pr[]> => {

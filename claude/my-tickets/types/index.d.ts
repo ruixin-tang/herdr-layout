@@ -6,6 +6,8 @@ export type Ticket = {
   title: string
   status: string
   role: Role
+  owner?: string | null
+  reviewer?: string | null
 }
 
 export type PrKind = 'mine' | 'review'

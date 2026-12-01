@@ -43,6 +43,7 @@ const prId = (pr) => `${pr.repository.name}#${pr.number}`;
 
 // Whose move it is. The owner works until Review, the reviewer works in Review,
 // a pairbuddy follows the owner.
+const AWAY = 30 * 60000;
 const ticketSide = (x) => (x.role === "owner" ? x.status !== "Review" : x.role === "reviewer" && x.status === "Review") ? "action" : "waiting";
 
 // The agent working on a row: its title names the ticket or the PR number, or
@@ -62,6 +63,7 @@ function agentFor(item, list) {
 
 export default class MyWork extends View {
   init(_props, cx) {
+    this.known = stored("actionKnown"); this.fresh = stored("actionNew") ?? [];
     this.tab = "tickets"; this.tickets = []; this.ticketsAt = null; this.prs = []; this.prsAt = null; this.prsError = null;
     this.folded = {}; this.ticketPrs = {}; this.ci = {};
     // Per PR url: its branch and the review threads waiting for my answer; per branch: its worktree; per merged PR url: where it is.
@@ -96,9 +98,50 @@ export default class MyWork extends View {
 
   // How much is waiting on me, for other mods (the forest sprite); set only when it changes.
   publish() {
-    const n = this.tickets.filter((x) => ticketSide(x) === "action").length + this.prs.filter((x) => x.side === "action").length;
-    if (shared("my-work.action") !== n) setShared("my-work.action", n);
+    const items = this.actionItems();
+    if (shared("my-work.action") !== items.length) setShared("my-work.action", items.length);
+    this.track(items);
   }
+
+  // The rows of the Tickets tab: my tickets, the PRs that ask for my review (on their ticket's
+  // row, else as a row of their own) and the deploy instructions waiting for me.
+  rows() {
+    const reviews = this.prs.filter((p) => p.role === "reviewer");
+    const people = (x) => !("reviewer" in x) ? null
+      : x.role === "owner" ? (x.reviewer ? `Reviewer: ${x.reviewer}` : x.status === "Review" ? "No reviewer yet" : null)
+      : [x.owner && x.role !== "owner" ? `Owner: ${x.owner}` : null, x.reviewer && x.role !== "reviewer" ? `Reviewer: ${x.reviewer}` : null].filter(Boolean).join(" · ") || null;
+    const ticketRows = this.tickets.map((x) => {
+      const pr = this.ticketPrs[x.id] ?? null;
+      if (pr && reviews.some((p) => p.url === pr.url && p.side === "action")) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "action", meta: `${ROLE[x.role]} · review requested`, people: people(x), pr, ticket: true, role: "reviewer" };
+      return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, ...(pr ? [String(pr.number)] : [])], url: x.url, title: x.title, side: ticketSide(x), meta: `${ROLE[x.role]} · ${x.status}`, people: people(x), pr, ticket: true, role: x.role };
+    });
+    return [...ticketRows, ...reviews.filter((p) => !ticketRows.some((x) => x.pr?.url === p.url)), ...this.prs.filter((p) => p.steps)];
+  }
+
+  // Everything in "Requires my action" over both tabs, each with the tab it shows in.
+  actionItems() {
+    return [...this.rows().map((x) => ({ ...x, tab: "tickets" })), ...this.prs.filter((p) => p.role !== "reviewer" && !p.steps).map((x) => ({ ...x, tab: "prs" }))].filter((x) => x.side === "action");
+  }
+
+  // What is new for me: a row that came into "Requires my action" since my last look. It keeps
+  // a "new" mark until I click it (or "seen all"); the sprite's notice reads the same list, so
+  // what it announces is what is marked. `known` is url -> when it was last there: a row that
+  // drops out for a moment (a sync that failed) is not new again, one away for AWAY is.
+  track(items) {
+    // Not before every ticket's PR is looked up: until then a review shows as two rows.
+    if (!this.ticketsAt || !this.prsAt || this.tickets.some((x) => !(x.id in this.ticketPrs))) return;
+    const now = Date.now(), urls = items.map((x) => x.url);
+    // The very first time everything is already known.
+    if (!this.known) this.known = Object.fromEntries(urls.map((u) => [u, now]));
+    for (const u of urls) { if (!(u in this.known) && !this.fresh.includes(u)) this.fresh.push(u); this.known[u] = now; }
+    for (const u of Object.keys(this.known)) if (now - this.known[u] > AWAY) delete this.known[u];
+    this.fresh = this.fresh.filter((u) => urls.includes(u));
+    localStorage.setItem("actionKnown", JSON.stringify(this.known)); localStorage.setItem("actionNew", JSON.stringify(this.fresh));
+    const list = this.fresh.map((u) => { const x = items.find((i) => i.url === u); return { url: u, title: x.title, tab: x.tab }; });
+    if (JSON.stringify(shared("my-work.new") ?? []) !== JSON.stringify(list)) setShared("my-work.new", list);
+  }
+
+  saw(url) { if (url ? !this.fresh.includes(url) : !this.fresh.length) return; this.fresh = url ? this.fresh.filter((u) => u !== url) : []; this.publish(); }
 
   loadTickets(cx) {
     cx.spawn(async (cx) => {
@@ -155,7 +198,7 @@ export default class MyWork extends View {
           this.ticketPrs[x.id] = pr ? { id: prId(pr), number: pr.number, url: pr.url, note: pr.isDraft ? "draft" : pr.state === "open" ? "" : pr.state } : null;
         }
       } catch { /* shown without PR links until the next round */ }
-      finally { this.loadingTicketPrs = false; cx.notify(); }
+      finally { this.loadingTicketPrs = false; this.publish(); cx.notify(); }
     });
   }
 
@@ -256,12 +299,13 @@ export default class MyWork extends View {
 
   // Looks like Over9k's To-do panel: its header, chips, sections and rows.
   chip(name, label, count, t) {
-    const on = this.tab === name;
+    const on = this.tab === name, fresh = (shared("my-work.new") ?? []).filter((x) => x.tab === name).length;
     return h_flex().id(`chip-${name}`).h(20).px(7).gap(4).flex_none().items_center().rounded(5).cursor_pointer()
       .text_color(on ? t.foreground : t.muted).when(on, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => { this.tab = name; if (name === "recap") this.loadRecaps(cx); cx.notify(); })
-      .child(div().child(label)).child(div().text_color(t.dim).child(String(count)));
+      .child(div().child(label)).child(div().text_color(t.dim).child(String(count)))
+      .when(fresh > 0, (el) => el.child(div().text_color(t.accent).font_semibold().child(`${fresh} new`)));
   }
 
   // A ticket nobody works on: the first click arms, the second starts a Claude Code tab on it.
@@ -296,7 +340,7 @@ export default class MyWork extends View {
     const pickable = (item.ticket || item.role === "reviewer") && repoOf(item) && !agent;
     const prUrl = item.pr?.url ?? (item.ticket ? null : item.url);
     const ci = CI[this.ci[prUrl]], pull = this.pull[prUrl], tree = pull?.branch ? this.trees[pull.branch] : null, live = this.shipped[prUrl];
-    const trail = Boolean(item.pr || ci || pull?.branch);
+    const trail = Boolean(item.pr || ci || pull?.branch), isNew = item.side === "action" && this.fresh.includes(item.url);
     // Its agent, or the way to start one.
     const hand = agent
       ? this.link(`agent-${item.url}`, `→ ${agent.title.replace(/^[^A-Za-z0-9]+/, "")}`, t[agent.status] ?? t.muted, t, () => { run("pane.focus", { pane: agent.pane }); })
@@ -306,9 +350,11 @@ export default class MyWork extends View {
       .child(h_flex().gap(8).items_center()
         // Whose turn, as a fox's head (tools/fox.py): awake with a "!" (mine), asleep (someone else's), three of them (the team), a star (shipped).
         .child(image(`mods/my-work/fox-${item.side}.svg`).size(26).flex_none())
+        .when(isNew, (el) => el.child(div().id(`new-${item.url}`).px(5).rounded(4).flex_none().cursor_pointer().bg(t.accent).text_color(t.accent_foreground).text_size(10).font_semibold()
+          .tooltip("New since your last look. Click: seen").on_click((_e, cx) => { this.saw(item.url); cx.notify(); }).child("new")))
         .child(div().id(`open-${item.url}`).flex_1().min_w(0).truncate().cursor_pointer().child(item.title)
           // A PR: open it. A ticket: to its agent, or pick it up.
-          .on_click((_e, cx) => { if (!item.ticket) exec("open", [item.url]); else if (agent) run("pane.focus", { pane: agent.pane }); else this.pickUp(item, cx); })))
+          .on_click((_e, cx) => { this.saw(item.url); if (!item.ticket) exec("open", [item.url]); else if (agent) run("pane.focus", { pane: agent.pane }); else this.pickUp(item, cx); })))
       .child(h_flex().pl(30).gap(2).items_center().text_size(11).text_color(t.dim)
         .child(this.link(`id-${item.url}`, item.id, t.dim, t, () => { exec("open", [item.url]); }))
         .child(div().flex_1().min_w(0).truncate().child(`· ${item.meta}`))
@@ -317,6 +363,8 @@ export default class MyWork extends View {
           item.steps = false; item.side = "shipped"; item.meta = "On production"; this.publish(); cx.notify();
         })))
         .when(!trail, (el) => el.child(hand)))
+      // Who else is on the ticket: its reviewer, or its owner when I review it.
+      .when(Boolean(item.people), (el) => el.child(div().pl(34).text_size(11).text_color(item.people === "No reviewer yet" ? t.dim : t.muted).truncate().child(item.people)))
       // The trail: its PR with CI, the comments waiting for me, its branch (a click opens a tab in its worktree), whether it is live, its agent.
       .when(trail, (el) => el.child(h_flex().pl(30).gap(2).items_center().text_size(11).text_color(t.dim)
         .when(Boolean(item.pr), (row) => row.child(this.link(`pr-${item.url}`, item.pr.note ? `${item.pr.id} ${item.pr.note}` : item.pr.id, t.accent, t, () => { exec("open", [item.pr.url]); })))
@@ -348,25 +396,19 @@ export default class MyWork extends View {
 
   render() {
     const t = theme(), tickets = this.tab === "tickets", recap = this.tab === "recap";
-    // PRs that ask for my review show with the tickets: on their ticket's row, else as a row of their own.
-    const reviews = this.prs.filter((p) => p.role === "reviewer");
-    const ticketRows = this.tickets.map((x) => {
-      const pr = this.ticketPrs[x.id] ?? null;
-      if (pr && reviews.some((p) => p.url === pr.url && p.side === "action")) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "action", meta: `${ROLE[x.role]} · review requested`, pr, ticket: true, role: "reviewer" };
-      return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, ...(pr ? [String(pr.number)] : [])], url: x.url, title: x.title, side: ticketSide(x), meta: `${ROLE[x.role]} · ${x.status}`, pr, ticket: true, role: x.role };
-    });
-    // Deploy instructions waiting for me show with the tickets too.
-    const withReviews = [...ticketRows, ...reviews.filter((p) => !ticketRows.some((x) => x.pr?.url === p.url)), ...this.prs.filter((p) => p.steps)];
+    const withReviews = this.rows();
     const items = tickets ? withReviews : this.prs;
     const at = recap ? this.recapAt : tickets ? this.ticketsAt : this.prsAt;
     const note = recap ? "" : tickets
       ? (at ? "" : "No tickets yet: they arrive once a Claude Code session has synced them.")
       : (this.prsError || "");
-    const todo = [...withReviews, ...this.prs.filter((p) => p.role !== "reviewer" && !p.steps)].filter((x) => x.side === "action").length;
+    const todo = this.actionItems().length, fresh = shared("my-work.new") ?? [];
     return v_flex().id("my-work").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().font_semibold().child("My work"))
         .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(`${todo} for me`))
+        .when(fresh.length > 0, (el) => el.child(h_flex().id("seen-all").px(5).py(1).rounded(4).cursor_pointer().bg(t.accent).text_color(t.accent_foreground).text_size(10).font_semibold()
+          .tooltip("Click: I have seen them all").on_click((_e, cx) => { this.saw(); cx.notify(); }).child(`${fresh.length} new · seen all`)))
         .child(div().flex_1())
         .child(div().text_size(10.5).text_color(t.dim).child(!tickets && this.loadingPrs ? "loading…" : tickets && this.asking ? "asking Notion…" : tickets && this.unanswered ? `no Claude session answered · ${at ? clock(at) : ""}` : at ? clock(at) : ""))
         .child(h_flex().id("refresh").px(5).py(1).flex_none().items_center().rounded(4).cursor_pointer().text_size(10.5).text_color(t.dim)
