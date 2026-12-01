@@ -34,8 +34,8 @@ const WATCH = 8 * 60000, LISTEN = 6 * 60000, QUIZ = 5, REFRESH = 8;
 const demo = () => Boolean(props()?.demo), KEY = () => (demo() ? "dutch.demo" : "dutch");
 const T = () => (demo() ? { watch: 45000, listen: 20000, quiz: 3 } : { watch: WATCH, listen: LISTEN, quiz: QUIZ });
 const WORDS = () => `${appHome()}/data/dutch/words.json`, LEARNED = () => `${appHome()}/data/dutch/learned.json`;
-// cover.swift, built into data/dutch/cover when the source is newer. "news" lays a page over the
-// dialog (plain `open` if that fails), "close" takes it away, "dark" covers the other screens
+// cover.swift, built into data/dutch/cover when the source is newer. "news" pauses what is playing and lays a page over the
+// dialog (plain `open` if that fails), "front" brings that page back over Herdr, "close" takes it away, "dark" covers the other screens
 // (one cover at a time), "stop" ends that.
 const cover = (...args) => exec("sh", ["-c", `src="$1/mods/dutch/cover.swift"; bin="$1/data/dutch/cover"; shift
   case "$1" in dark|stop) pkill -f "[d]ata/dutch/cover dark";; esac; [ "$1" = stop ] && exit 0
@@ -171,7 +171,9 @@ export default class Dutch extends View {
     const s = shared(KEY()) ?? {};
     if (s.stage !== "watch") { this.set({ plan: "office" }); cover("close"); return this.finish(); }
     this.set({ plan: "office", watchMs: T().watch });
-    cover("stop"); this.enter();
+    // The click put Herdr over the Journaal, which plays on: bring it back. The covers get
+    // their new end time ("dark" replaces the one that runs).
+    this.enter(); cover("front", "x");
   }
 
   // Esc, or anything else that closes it: the sprite reads this as a snooze. The other screens come back.

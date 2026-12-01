@@ -4,7 +4,12 @@ import AppKit
 //   cover news <url>               opens the url in a new Chrome window, laid over the middle of the
 //                                  Herdr window (the dialog keeps a strip at the bottom for its
 //                                  countdown), and remembers that window in data/dutch/window
+//                                  First it pauses whatever is playing (a YouTube video, music):
+//                                  with every screen covered I cannot reach it to pause it myself
 //   cover close x                  closes that Chrome window again
+//   cover front x                  brings that Chrome window to the front again (a click in the
+//                                  dialog puts Herdr over it, while it keeps playing)
+//   cover pause x                  only the pausing
 //   cover dark <seconds> [words]   covers every screen the Herdr window is not on, for that long at
 //                                  most. With a words.json (words.sh) the cover shows the word list
 //                                  of the episode, to look at while it plays
@@ -28,6 +33,17 @@ func osascript(_ script: String) -> (Int32, String) {
   try? run.run()
   run.waitUntilExit()
   return (run.terminationStatus, String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+}
+
+// Pause (never play) for the app macOS has as "now playing": the same as the pause key, but it
+// cannot start anything. There is no public call for this, so it asks the system's MediaRemote.
+func hush() {
+  typealias Send = @convention(c) (UInt32, CFDictionary?) -> Bool
+  guard let lib = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW),
+    let sym = dlsym(lib, "MRMediaRemoteSendCommand") else { return }
+  _ = unsafeBitCast(sym, to: Send.self)(1, nil)
+  // The command is sent off to another process: give it a moment before the new video starts.
+  Thread.sleep(forTimeInterval: 0.6)
 }
 
 struct Word: Decodable { let at: String?, nl: String, en: String?, zh: String? }
@@ -103,11 +119,19 @@ if args[1] == "close" {
   exit(osascript("tell application \"Google Chrome\" to close (every window whose id is \(id))").0)
 }
 
+if args[1] == "pause" { hush(); exit(0) }
+
+if args[1] == "front" {
+  guard let id = try? String(contentsOfFile: memo, encoding: .utf8), Int(id) != nil else { exit(0) }
+  exit(osascript("tell application \"Google Chrome\"\nset index of (first window whose id is \(id)) to 1\nactivate\nend tell").0)
+}
+
 guard let window = herdr() else { exit(1) }
 
 if args[1] == "news" {
   let w = min(window.width - 80, max(900, window.width * 0.7)), top = window.minY + 40, bottom = window.maxY - 120
   let left = window.midX - w / 2
+  hush()
   let (status, id) = osascript("""
   tell application "Google Chrome"
     set w to make new window
