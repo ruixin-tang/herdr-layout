@@ -47,13 +47,19 @@ const AWAY = 30 * 60000;
 const ticketSide = (x) => (x.role === "owner" ? x.status !== "Review" : x.role === "reviewer" && x.status === "Review") ? "action" : "waiting";
 
 // The agent working on a row: its title names the ticket or the PR number, or
-// shares two real words with the row's title.
+// shares two real words with the row's title and names no other ticket.
 const WORDS = (text) => new Set((text.toLowerCase().match(/[a-z][a-z0-9]{3,}/g) ?? []).filter((w) => !["with", "from", "when", "into", "that", "this", "floryn"].includes(w)));
+// The ticket keys in a text (DIL-1421, dil 1421, dil1421), as their numbers.
+const TICKETS = (text) => [...text.toLowerCase().matchAll(/(?:^|[^a-z0-9])dil[- ]?(\d+)/g)].map((m) => m[1]);
 function agentFor(item, list) {
   let best = null, score = 1;
+  const own = TICKETS(item.title);
   for (const a of list) {
     const title = `${a.title} ${a.tab_name}`.toLowerCase();
     if (item.keys.some((k) => new RegExp(`(^|[^a-z0-9])${k}([^0-9]|$)`).test(title))) return a;
+    // An agent that names another ticket works on that one, whatever words it shares
+    // (DIL-1439 got DIL-1421's agent on "saltedge" + "page" once its own session had finished).
+    if (TICKETS(title).some((n) => !own.includes(n))) continue;
     const words = WORDS(title);
     const n = [...WORDS(item.title)].filter((w) => words.has(w)).length;
     if (n > score) { best = a; score = n; }
