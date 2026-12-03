@@ -19,7 +19,7 @@ const REPOS = ["floryn", "ais"];
 // For the open ones also the branch, and each review thread's state and last comment (whose turn it is).
 const GQL = `query($open:String!,$merged:String!){
   viewer{login}
-  open:search(query:$open,type:ISSUE,first:50){nodes{... on PullRequest{url headRefName commits(last:1){nodes{commit{statusCheckRollup{state}}}}
+  open:search(query:$open,type:ISSUE,first:50){nodes{... on PullRequest{url headRefName reviewDecision commits(last:1){nodes{commit{statusCheckRollup{state}}}}
     reviewThreads(first:60){nodes{isResolved comments(last:1){nodes{url author{login}}}}}}}}
   merged:search(query:$merged,type:ISSUE,first:20){nodes{... on PullRequest{url number title headRefName bodyText repository{name owner{login}} mergeCommit{oid} labels(first:10){nodes{name}}}}}}`;
 // Every worktree of both repos, as "path<tab>branch" lines.
@@ -69,7 +69,7 @@ function agentFor(item, list) {
 
 export default class MyWork extends View {
   init(_props, cx) {
-    this.known = stored("actionKnown"); this.fresh = stored("actionNew") ?? [];
+    this.reviewed = []; this.known = stored("actionKnown"); this.fresh = stored("actionNew") ?? [];
     this.tab = "tickets"; this.tickets = []; this.ticketsAt = null; this.prs = []; this.prsAt = null; this.prsError = null;
     this.folded = {}; this.ticketPrs = {}; this.ci = {};
     // Per PR url: its branch and the review threads waiting for my answer; per branch: its worktree; per merged PR url: where it is.
@@ -96,6 +96,8 @@ export default class MyWork extends View {
         try { if (JSON.parse(await readTextFile(CACHE)).loadedAt >= at) break; } catch { /* half-written: the next look */ }
       }
       this.asking = null; this.loadTickets(cx);
+      // Whose turn each ticket is comes from its PR: once more, for tickets that just changed or arrived.
+      await cx.sleep(500); this.loadTicketPrs(cx);
       try { this.unanswered = !(JSON.parse(await readTextFile(CACHE)).loadedAt >= at); } catch { this.unanswered = true; }
       cx.notify();
     });
@@ -121,6 +123,8 @@ export default class MyWork extends View {
       if (pr && reviews.some((p) => p.url === pr.url && p.side === "action")) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "action", meta: `${ROLE[x.role]} · review requested`, people: people(x), pr, ticket: true, role: "reviewer" };
       // My ticket with an open PR of mine: GitHub says whose move it is, not the ticket's status
       // (DIL-1271 stood in Doing while its PR was waiting for the reviewer).
+      // A ticket I review, not asked (again) on GitHub: my review is in, so it waits for the author.
+      if (x.role === "reviewer" && pr && this.reviewed.includes(pr.url)) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "waiting", meta: `${ROLE[x.role]} · ${x.status} · PR: my review is in`, people: people(x), pr, ticket: true, role: x.role };
       const own = x.role === "owner" && pr ? this.prs.find((p) => p.url === pr.url && p.role !== "reviewer" && !p.merged) : null;
       return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, ...(pr ? [String(pr.number)] : [])], url: x.url, title: x.title, side: own ? own.side : ticketSide(x), meta: `${ROLE[x.role]} · ${x.status}${own ? ` · PR: ${own.meta.toLowerCase()}` : ""}`, people: people(x), pr, ticket: true, role: x.role };
     });
@@ -202,9 +206,10 @@ export default class MyWork extends View {
     this.loadingTicketPrs = true;
     cx.spawn(async (cx) => {
       try {
+        // One search for all tickets ("DIL-1 OR DIL-2 ..."), not one each.
+        const all = this.tickets.length ? await this.gh([...this.tickets.flatMap((x, i) => [...(i ? ["OR"] : []), `DIL-${x.id}`]), "--match=title", "--owner=floryndev", "--limit=60"]) : [];
         for (const x of this.tickets) {
-          const found = (await this.gh([`DIL-${x.id}`, "--match=title", "--owner=floryndev", "--limit=5"]))
-            .filter((pr) => new RegExp(`DIL-${x.id}(\\D|$)`, "i").test(pr.title));
+          const found = all.filter((pr) => new RegExp(`DIL-${x.id}(\\D|$)`, "i").test(pr.title));
           const pr = found.find((p) => p.state === "open") ?? found[0];
           this.ticketPrs[x.id] = pr ? { id: prId(pr), number: pr.number, url: pr.url, note: pr.isDraft ? "draft" : pr.state === "open" ? "" : pr.state } : null;
         }
@@ -220,14 +225,17 @@ export default class MyWork extends View {
     cx.spawn(async (cx) => {
       try {
         const mine = ["--author=@me", "--state=open", "--limit=50"];
-        const [authored, approved, changes, review] = [await this.gh(mine), await this.gh([...mine, "--review=approved"]),
-          await this.gh([...mine, "--review=changes_requested"]), await this.gh(["--review-requested=@me", "--state=open", "--limit=50"])];
+        // Few searches, one after the other: GitHub refuses a burst of them ("secondary rate limit").
+        const [authored, review] = [await this.gh(mine), await this.gh(["--review-requested=@me", "--state=open", "--limit=50"])];
         // Asked of me by name; the rest of the review requests go to a team I am in.
         const direct = await this.gh(["user-review-requested:@me", "--state=open", "--limit=50"]);
+        // Open PRs I have already given a review on: until I am asked again they wait for their author.
+        this.reviewed = (await this.gh(["--reviewed-by=@me", "--state=open", "--limit=50"])).map((p) => p.url);
         const has = (list, pr) => list.some((p) => p.url === pr.url);
         const since = new Date(Date.now() - SHIPPED_DAYS * 86400000).toISOString().slice(0, 10);
         const g = await exec("gh", ["api", "graphql", "-f", `query=${GQL}`, "-f", "open=is:pr is:open author:@me", "-f", `merged=is:pr is:merged author:@me merged:>=${since}`]);
         const data = g.code === 0 ? JSON.parse(g.stdout).data : { open: { nodes: [] }, merged: { nodes: [] } };
+        const decided = (d) => data.open.nodes.filter((n) => n.reviewDecision === d), approved = decided("APPROVED"), changes = decided("CHANGES_REQUESTED");
         this.ci = Object.fromEntries(data.open.nodes.map((n) => [n.url, n.commits.nodes[0]?.commit.statusCheckRollup?.state ?? null]));
         // A thread waits for me when it is open and someone else spoke last.
         const me = data.viewer?.login;
@@ -411,7 +419,7 @@ export default class MyWork extends View {
     const items = tickets ? withReviews : this.prs;
     const at = recap ? this.recapAt : tickets ? this.ticketsAt : this.prsAt;
     const note = recap ? "" : tickets
-      ? (at ? "" : "No tickets yet: they arrive once a Claude Code session has synced them.")
+      ? (!at ? "No tickets yet: they arrive once a Claude Code session has synced them." : this.prsError ? `GitHub did not answer, so whose turn it is may be old (PRs from ${this.prsAt ? clock(this.prsAt) : "never"}). ${/rate limit/i.test(this.prsError) ? "Rate limit: try again in a few minutes." : this.prsError.slice(0, 120)}` : "")
       : (this.prsError || "");
     const todo = this.actionItems().length, fresh = shared("my-work.new") ?? [];
     return v_flex().id("my-work").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
@@ -421,7 +429,7 @@ export default class MyWork extends View {
         .when(fresh.length > 0, (el) => el.child(h_flex().id("seen-all").px(5).py(1).rounded(4).cursor_pointer().bg(t.accent).text_color(t.accent_foreground).text_size(10).font_semibold()
           .tooltip("Click: I have seen them all").on_click((_e, cx) => { this.saw(); cx.notify(); }).child(`${fresh.length} new · seen all`)))
         .child(div().flex_1())
-        .child(div().text_size(10.5).text_color(t.dim).child(!tickets && this.loadingPrs ? "loading…" : tickets && this.asking ? "asking Notion…" : tickets && this.unanswered ? `no Claude session answered · ${at ? clock(at) : ""}` : at ? clock(at) : ""))
+        .child(div().text_size(10.5).text_color(t.dim).child(!tickets && this.loadingPrs ? "loading…" : tickets && this.asking ? (this.loadingPrs ? "asking Notion and GitHub…" : "asking Notion…") : tickets && (this.loadingPrs || this.loadingTicketPrs) ? "checking GitHub…" : tickets && this.unanswered ? `no Claude session answered · ${at ? clock(at) : ""}` : at ? clock(at) : ""))
         .child(h_flex().id("refresh").px(5).py(1).flex_none().items_center().rounded(4).cursor_pointer().text_size(10.5).text_color(t.dim)
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => { if (recap) this.loadRecaps(cx); else this.refresh(cx); }).child("Refresh")))
       .child(h_flex().flex_none().min_h(30).gap(2).px(8).pt(5).items_center().text_size(11.5)
@@ -431,6 +439,6 @@ export default class MyWork extends View {
 )
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("my-work-list").absolute().inset_0().overflow_y_scroll().px(8).pb(8).children(recap ? this.recapRows(t) : this.sections(items, t))
-          .when(Boolean(note), (e) => e.child(div().p(8).text_size(11).text_color(tickets ? t.dim : t.ansi1).child(note)))));
+          .when(Boolean(note), (e) => e.child(div().p(8).text_size(11).text_color(tickets && !this.prsError ? t.dim : t.ansi1).whitespace_normal().child(note)))));
   }
 }
