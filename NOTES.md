@@ -207,3 +207,11 @@ Outside Herdr:
   run failed): "Taken out of the merge queue · merge again", for me, until it is queued again.
   Remembered in localStorage `queued` / `queueDropped`.
 - Not seen with a real queued PR: none of mine was in the queue when this was made.
+
+## 4 Dec: merged leaves the list
+
+- my-work: a merged PR no longer shows (the "Shipped" section and "Merged · not on production yet"
+  are gone). Only a merged PR whose deploy instructions wait for me stays, until "Done".
+- A ticket in Review whose PR is merged, with no open PR left, is hidden too: it only waits for
+  Notion to move it to Done. A ticket in Doing with a merged PR stays (more work may follow).
+- Seen: DIL-1484 and DIL-1421 (both merged PRs) gone from the Tickets tab, "3 for me" became 2.

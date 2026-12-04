@@ -121,7 +121,10 @@ export default class MyWork extends View {
     const people = (x) => !("reviewer" in x) ? null
       : x.role === "owner" ? (x.reviewer ? `Reviewer: ${x.reviewer}` : x.status === "Review" ? "No reviewer yet" : null)
       : [x.owner && x.role !== "owner" ? `Owner: ${x.owner}` : null, x.reviewer && x.role !== "reviewer" ? `Reviewer: ${x.reviewer}` : null].filter(Boolean).join(" · ") || null;
-    const ticketRows = this.tickets.map((x) => {
+    // A ticket in Review whose PR is merged (and that has no open PR left) is done: it only
+    // waits for Notion to move it to Done, so it leaves the list.
+    const done = (x) => x.status === "Review" && this.ticketPrs[x.id]?.note === "merged";
+    const ticketRows = this.tickets.filter((x) => !done(x)).map((x) => {
       const pr = this.ticketPrs[x.id] ?? null;
       if (pr && reviews.some((p) => p.url === pr.url && p.side === "action")) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "action", meta: `${ROLE[x.role]} · review requested`, people: people(x), pr, ticket: true, role: "reviewer" };
       // My ticket with an open PR of mine: GitHub says whose move it is, not the ticket's status
@@ -284,7 +287,9 @@ export default class MyWork extends View {
             : pr.isDraft ? row(pr, "action", "Draft") : has(changes, pr) ? row(pr, "action", "Changes requested")
             : dropped(pr) ? row(pr, "action", "Taken out of the merge queue · merge again")
             : has(approved, pr) ? row(pr, "action", "Approved") : row(pr, "waiting", "Awaiting review")),
-          ...merged,
+          // A merged PR is done and leaves the list. Only one whose deploy instructions still
+          // wait for me stays, until I mark them done.
+          ...merged.filter((m) => m.steps),
         ];
         this.prsAt = Date.now(); this.prsError = null; this.publish();
       } catch (e) { this.prsError = String(e); }
@@ -394,7 +399,7 @@ export default class MyWork extends View {
         .child(div().flex_1().min_w(0).truncate().child(`· ${item.meta}`))
         .when(Boolean(item.steps), (el) => el.child(this.link(`steps-${item.url}`, "Done", t.muted, t, (_e, cx) => {
           this.deployDone = [...this.deployDone, item.url].slice(-50); localStorage.setItem("deployDone", JSON.stringify(this.deployDone));
-          item.steps = false; item.side = "shipped"; item.meta = "On production"; this.publish(); cx.notify();
+          this.prs = this.prs.filter((p) => p !== item); this.publish(); cx.notify();
         })))
         .when(!trail, (el) => el.child(hand)))
       // Who else is on the ticket: its reviewer, or its owner when I review it.
