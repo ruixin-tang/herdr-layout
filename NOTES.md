@@ -197,3 +197,13 @@ Outside Herdr:
 - 1 Dec: Dutch lesson. (1) Opening the Journaal first pauses whatever is playing (`hush()` in cover.swift: the pause command of macOS for the "now playing" app, through the private MediaRemote framework; it can only pause, never start). Also `cover pause x` by hand. Chrome's own scripting was no option: "Allow JavaScript from Apple Events" is off, and stays off. (2) "Kort vandaag" put Herdr over the Journaal window while it played on: it now brings that window back (`cover front x`) and no longer stops the covers first. Seen: the pause stops a test sound in QuickTime (playing true, then false). Not seen: a YouTube video in Chrome being paused, the window coming back after "Kort vandaag".
 
 - 3 Dec: My work, Refresh. Whose turn a ticket is comes from GitHub, and GitHub was often refusing the panel ("secondary rate limit": 14 searches in a burst every round), silently on the Tickets tab, so tickets fell back to their Notion status. Now: 5 searches a round (one "DIL-1 OR DIL-2 ..." search for all ticket PRs; approved / changes requested come from the GraphQL call), the header says "asking Notion and GitHub…" / "checking GitHub…", Refresh looks up the ticket PRs once more after the tickets came back, and a failed GitHub round shows in red under the tickets with the time of the last good one. Also: a ticket I review whose PR already has my review and no new request is "waiting" ("PR: my review is in"). Seen: the red line during a rate limit, and real "new" badges with "3 new · seen all". Not seen yet: a clean round after the limit cleared, a reviewer ticket moving to waiting.
+
+## 4 Dec: merge queue on the ticket
+
+- my-work reads `mergeQueueEntry{state}` for my open PRs (same GraphQL call, no extra search).
+  A queued PR is "Waiting for others" with "In merge queue" / "· CI running" / "· next to merge" /
+  "· merging now"; its ticket row shows the same after "PR:". "Cannot merge" is for me.
+- A PR that was queued, is still open and is no longer queued was taken out by GitHub (its queue
+  run failed): "Taken out of the merge queue · merge again", for me, until it is queued again.
+  Remembered in localStorage `queued` / `queueDropped`.
+- Not seen with a real queued PR: none of mine was in the queue when this was made.

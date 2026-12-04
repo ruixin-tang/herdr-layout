@@ -19,12 +19,15 @@ const REPOS = ["floryn", "ais"];
 // For the open ones also the branch, and each review thread's state and last comment (whose turn it is).
 const GQL = `query($open:String!,$merged:String!){
   viewer{login}
-  open:search(query:$open,type:ISSUE,first:50){nodes{... on PullRequest{url headRefName reviewDecision commits(last:1){nodes{commit{statusCheckRollup{state}}}}
+  open:search(query:$open,type:ISSUE,first:50){nodes{... on PullRequest{url headRefName reviewDecision mergeQueueEntry{state} commits(last:1){nodes{commit{statusCheckRollup{state}}}}
     reviewThreads(first:60){nodes{isResolved comments(last:1){nodes{url author{login}}}}}}}}
   merged:search(query:$merged,type:ISSUE,first:20){nodes{... on PullRequest{url number title headRefName bodyText repository{name owner{login}} mergeCommit{oid} labels(first:10){nodes{name}}}}}}`;
 // Every worktree of both repos, as "path<tab>branch" lines.
 const TREES = REPOS.map((r) => `git -C "$HOME/${r}" worktree list --porcelain 2>/dev/null | awk '/^worktree /{p=$2} /^branch /{sub("refs/heads/","",$2); print p "\t" $2}'`).join("; ");
 const SHIPPED_DAYS = 3;
+// A PR in the merge queue: I clicked Merge, GitHub tests it once more with the PRs before it and
+// merges it by itself. Nothing for me to do, unless it cannot merge.
+const QUEUE = { QUEUED: "In merge queue", AWAITING_CHECKS: "In merge queue · CI running", MERGEABLE: "In merge queue · next to merge", LOCKED: "In merge queue · merging now" };
 const CI = { SUCCESS: ["ansi2", "CI passed"], FAILURE: ["ansi1", "CI failed"], ERROR: ["ansi1", "CI failed"], PENDING: ["ansi3", "CI running"], EXPECTED: ["ansi3", "CI running"] };
 // The last recap Claude Code printed in a terminal ("※ recap: ..." up to the next blank line).
 function recapIn(text) {
@@ -246,6 +249,15 @@ export default class MyWork extends View {
         const trees = await exec("sh", ["-c", TREES]).catch(() => null);
         this.trees = Object.fromEntries((trees?.stdout ?? "").trim().split("\n").filter(Boolean).map((line) => line.split("\t").reverse()));
         const failed = (pr) => ["FAILURE", "ERROR"].includes(this.ci[pr.url]);
+        // Still open and no longer in the queue it was in: its queue run failed and GitHub took it
+        // out. That shows nowhere on the PR's own CI, so it is remembered until it is queued again.
+        const queue = Object.fromEntries(data.open.nodes.filter((n) => n.mergeQueueEntry).map((n) => [n.url, n.mergeQueueEntry.state]));
+        if (g.code === 0) {
+          this.dropped = [...new Set([...(stored("queueDropped") ?? []), ...(stored("queued") ?? [])])].filter((url) => !queue[url] && data.open.nodes.some((n) => n.url === url));
+          localStorage.setItem("queued", JSON.stringify(Object.keys(queue)));
+          localStorage.setItem("queueDropped", JSON.stringify(this.dropped));
+        }
+        const dropped = (pr) => (this.dropped ?? []).includes(pr.url);
         const asked = (pr) => this.pull[pr.url]?.waiting ?? 0;
         const merged = [];
         for (const pr of data.merged.nodes) {
@@ -265,9 +277,12 @@ export default class MyWork extends View {
         const row = (pr, side, note) => ({ id: prId(pr), keys: [String(pr.number)], url: pr.url, title: pr.title, side, meta: note, role: note.endsWith("eview requested") ? "reviewer" : null });
         this.prs = [
           ...review.map((pr) => has(direct, pr) ? row(pr, "action", "Review requested") : row(pr, "team", "Team review requested")),
-          ...authored.map((pr) => failed(pr) ? row(pr, "action", pr.isDraft ? "Draft · CI failed" : "CI failed")
+          ...authored.map((pr) => queue[pr.url] === "UNMERGEABLE" ? row(pr, "action", "Merge queue: cannot merge")
+            : queue[pr.url] ? row(pr, "waiting", QUEUE[queue[pr.url]] ?? "In merge queue")
+            : failed(pr) ? row(pr, "action", pr.isDraft ? "Draft · CI failed" : "CI failed")
             : asked(pr) ? row(pr, "action", `${asked(pr)} comment${asked(pr) > 1 ? "s" : ""} to answer`)
             : pr.isDraft ? row(pr, "action", "Draft") : has(changes, pr) ? row(pr, "action", "Changes requested")
+            : dropped(pr) ? row(pr, "action", "Taken out of the merge queue · merge again")
             : has(approved, pr) ? row(pr, "action", "Approved") : row(pr, "waiting", "Awaiting review")),
           ...merged,
         ];
