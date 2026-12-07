@@ -106,6 +106,6 @@ export default class Evening extends View {
           .child(water.glasses ? this.row("water", "accent", "Glasses", `${water.glasses} of 8 today`, t) : this.note("No glass counted today.", t))
           .child(this.heading("Dutch", t))
           .child(lesson && dutch.done ? this.row("dutch", "ansi2", "Journaal", `Watched. Streak: ${count(dutch.streak ?? 1, "day", "days")}`, t)
-            : this.note(lesson && dutch.skipped ? "Skipped today." : "Not watched today.", t))));
+            : this.note((shared("dutch.free") ?? []).includes(now.toDateString()) ? "Free day: no lesson, the streak stays." : lesson && dutch.skipped ? "Skipped today." : "Not watched today.", t))));
   }
 }

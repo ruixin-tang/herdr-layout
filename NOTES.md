@@ -215,3 +215,14 @@ Outside Herdr:
 - A ticket in Review whose PR is merged, with no open PR left, is hidden too: it only waits for
   Notion to move it to Done. A ticket in Doing with a merged PR stays (more work may follow).
 - Seen: DIL-1484 and DIL-1421 (both merged PRs) gone from the Tickets tab, "3 for me" became 2.
+
+## 7 Dec: a free day for Dutch
+
+- Shared `dutch.free`: date strings of days without a lesson that do not break the streak (said
+  in advance, like the Christmas dinner on Fri 11 Dec). Set with `herdr-app do
+  forest-sprite.free-2026-12-11`, taken back with `forest-sprite.unfree-2026-12-11`.
+- On such a day the sprite opens no lesson and shows no notice (`lessonDue`), the streak count
+  steps over it like over a weekend (`before` in dutch/main.js), and the evening view says
+  "Free day: no lesson, the streak stays."
+- Fri 11 Dec 2026 is set. Seen: the date in shared.json. Not seen: the day itself, and Monday 14th
+  counting on from Thursday.

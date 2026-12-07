@@ -90,6 +90,12 @@ export default class ForestSprite extends View {
             do d.setDate(d.getDate() - 1); while (d.getDay() % 6 === 0);
             if (s.last !== new Date().toDateString()) setShared("dutch", { ...s, last: d.toDateString(), streak: s.lost ?? s.streak ?? 0, lost: null });
           }
+          // `forest-sprite.free-2026-12-11`: a day without a Dutch lesson that does not break the
+          // streak (said in advance). `forest-sprite.unfree-2026-12-11` takes it back.
+          if (/^(un)?free-\d{4}-\d\d-\d\d$/.test(c)) {
+            const d = new Date(`${c.slice(-10)}T12:00`).toDateString(), was = (shared("dutch.free") ?? []).filter((x) => x !== d);
+            setShared("dutch.free", c.startsWith("un") ? was : [...was, d].slice(-30));
+          }
           // `forest-sprite.streak-6`: the streak set by hand.
           if (/^streak-\d+$/.test(c)) setShared("dutch", { ...(shared("dutch") ?? {}), streak: Number(c.slice(7)), lost: null });
           // The whole lesson at home in two minutes, to show it: nothing of it counts.
@@ -232,6 +238,8 @@ export default class ForestSprite extends View {
   lessonDue() {
     const now = Date.now(), day = new Date().toDateString(), s = shared("dutch") ?? {};
     const m = this.meetings.find((x) => DUTCH.test(x.title) && new Date(x.start).toDateString() === day && x.start <= now);
+    // Not on a free day (see `free-` below): no lesson, no notice, and the streak runs over it.
+    if ((shared("dutch.free") ?? []).includes(day)) return null;
     return m && !(s.day === day && (s.done || s.skipped)) ? m : null;
   }
 

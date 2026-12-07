@@ -43,8 +43,10 @@ const cover = (...args) => exec("sh", ["-c", `src="$1/mods/dutch/cover.swift"; b
   "$bin" "$@" || { [ "$1" = news ] && open "$2"; }`, "sh", appHome(), ...args.map(String)], { timeout: 1200000 }).catch(() => null);
 const clock = (at) => new Date(at).toTimeString().slice(0, 5);
 const mmss = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
-// The working day before a day, as a date string: a streak runs over the weekend.
-const before = (day) => { const d = new Date(day); do d.setDate(d.getDate() - 1); while (d.getDay() % 6 === 0); return d.toDateString(); };
+// The working day before a day, as a date string: a streak runs over the weekend, and over a free
+// day ("dutch.free": date strings, set with `forest-sprite.free-2026-12-11`): a day I said in
+// advance I cannot do, like the Christmas dinner. No lesson that day, and the streak stays.
+const before = (day) => { const d = new Date(day), free = shared("dutch.free") ?? []; do d.setDate(d.getDate() - 1); while (d.getDay() % 6 === 0 || free.includes(d.toDateString())); return d.toDateString(); };
 const shuffled = (list) => list.map((x) => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(([, x]) => x);
 const meaning = (x) => [x.zh, x.en].filter(Boolean).join(" · ");
 // Said out loud by a Dutch voice of the Mac, a little slower than it talks by itself: Claire
