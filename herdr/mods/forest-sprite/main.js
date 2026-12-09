@@ -1,6 +1,6 @@
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, theme, run, shared, setShared, layout, placement, readTextFile, exec, home, appHome, checking, nextCommand, openOverlay } from "herdr";
+import { agents, theme, run, shared, setShared, layout, placement, readTextFile, writeTextFile, exec, home, appHome, checking, nextCommand, openOverlay } from "herdr";
 import { Trainer } from "./shortcuts.js";
 
 // A small fox that floats over the window and follows the work (the mod keeps its first name,
@@ -31,6 +31,8 @@ const SOON = 10 * 60000, LATE = 5 * 60000;
 // as the sign to wrap up. The themes are the Sheikah one turned to that hour's hue.
 const SKY = [["06:00", "sheikah-dawn", "#3b2c44", "#0a1118"], ["10:00", "sheikah", "#0e2e38", "#050d10"], ["14:30", "sheikah-dusk", "#304521", "#0a0c0a"], ["17:15", "sheikah-night", "#0b1636", "#02040a"]];
 const LAYOUT = "over9k";
+// How long the colours take to go from one time of day to the next, and how often they move.
+const FADE = 10 * 60000, FADE_STEP = 15000;
 // The calendar event that is my Dutch lesson, and how long an Esc on its dialog buys.
 const DUTCH = /dutch|nederlands/i, SNOOZE = 5 * 60000;
 // The compact layout, for the laptop screen: a window narrower than LAPTOP gets a lower
@@ -59,7 +61,7 @@ export default class ForestSprite extends View {
   init(_props, cx) {
     this.meetings = []; this.quiet = localStorage.getItem("quiet") ?? "";
     if (!checking()) { this.loadMeetings(cx); cx.timer.every(60000, (cx) => this.loadMeetings(cx)); }
-    if (!checking()) { this.sky(); cx.timer.every(300000, () => this.sky()); }
+    if (!checking()) { this.sky(cx); cx.timer.every(60000, (cx) => this.sky(cx)); }
     if (!checking()) { this.sat(cx); cx.timer.every(20000, (cx) => this.sat(cx)); }
     // Once a day, the first time Herdr is open: copy my workspace into ~/workspace-backup and commit it there.
     if (!checking()) { this.backup(); cx.timer.every(3600000, () => this.backup()); }
@@ -154,13 +156,33 @@ export default class ForestSprite extends View {
 
   // Dawn, day, dusk, night: writes the theme and the gradient into the layout file when the phase
   // changes (Herdr reloads it live), and only into the layout this sprite belongs to.
-  sky() {
+  // The colours of the time of day. A change is not a switch but a slow fade (FADE long, a small
+  // step every FADE_STEP): the look is the theme file "sky-now", rewritten as a mix of the two
+  // themes, with the background gradient mixed the same way. Herdr reads a changed theme file live.
+  // At the start there is nothing to fade from: the colours of this hour, at once.
+  sky(cx) {
     const now = new Date().toTimeString().slice(0, 5);
-    const [, name, top, bottom] = [...SKY].reverse().find(([from]) => now >= from) ?? SKY[SKY.length - 1];
-    if (this.skyNow === name || shared("layout") !== LAYOUT) return;
-    this.skyNow = name;
-    exec("sh", ["-c", 'f="$1"; t=$(mktemp) && jq --arg n "$2" --arg a "$3" --arg b "$4" \'if .theme == $n then empty else .theme = $n | .background.gradient = [$a, $b] end\' "$f" > "$t" && [ -s "$t" ] && cat "$t" > "$f"; rm -f "$t"',
-      "sh", `${appHome()}/layouts/${LAYOUT}.json`, name, top, bottom]).catch(() => null);
+    const to = [...SKY].reverse().find(([from]) => now >= from) ?? SKY[SKY.length - 1];
+    if (this.skyNow?.[1] === to[1] || shared("layout") !== LAYOUT) return;
+    const from = this.skyNow ?? to, run = (this.skyRun = (this.skyRun ?? 0) + 1);
+    this.skyNow = to;
+    const dir = `${appHome()}/themes`, steps = from === to ? 1 : Math.round(FADE / FADE_STEP);
+    const mix = (a, b, f) => typeof a === "string" && /^#[0-9a-f]{6}$/i.test(a) && /^#[0-9a-f]{6}$/i.test(b ?? "")
+      ? `#${[1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - f) + parseInt(b.slice(i, i + 2), 16) * f).toString(16).padStart(2, "0")).join("")}`
+      : Array.isArray(a) ? a.map((x, i) => mix(x, b?.[i], f))
+      : a && typeof a === "object" ? Object.fromEntries(Object.keys(b ?? a).map((k) => [k, mix(a[k] ?? b[k], b?.[k], f)])) : b ?? a;
+    cx.spawn(async (cx) => {
+      try {
+        const [a, b] = [JSON.parse(await readTextFile(`${dir}/${from[1]}.json`)), JSON.parse(await readTextFile(`${dir}/${to[1]}.json`))];
+        for (let i = 1; i <= steps && this.skyRun === run; i++) {
+          const f = i / steps;
+          await writeTextFile(`${dir}/sky-now.json`, `${JSON.stringify(mix(a, b, f), null, 2)}\n`, await readTextFile(`${dir}/sky-now.json`));
+          await exec("sh", ["-c", 'f="$1"; t=$(mktemp) && jq --arg a "$2" --arg b "$3" \'if .theme == "sky-now" and .background.gradient == [$a, $b] then empty else .theme = "sky-now" | .background.gradient = [$a, $b] end\' "$f" > "$t" && [ -s "$t" ] && cat "$t" > "$f"; rm -f "$t"',
+            "sh", `${appHome()}/layouts/${LAYOUT}.json`, mix(from[2], to[2], f), mix(from[3], to[3], f)]);
+          if (i < steps) await cx.sleep(FADE_STEP);
+        }
+      } catch { if (this.skyRun === run) this.skyNow = from; /* the next look tries again */ }
+    });
   }
 
   // Re-read each minute; the redraw also moves the countdown on.

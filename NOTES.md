@@ -226,3 +226,13 @@ Outside Herdr:
   "Free day: no lesson, the streak stays."
 - Fri 11 Dec 2026 is set. Seen: the date in shared.json. Not seen: the day itself, and Monday 14th
   counting on from Thursday.
+
+## 9 Dec: the colours fade
+
+- The time-of-day colours (06:00, 10:00, 14:30, 17:15) switched in one go. Now the sprite fades
+  them over 10 minutes, a small step every 15 s (`FADE`, `FADE_STEP` in forest-sprite/main.js).
+- How: the layout's theme is always `sky-now`; `themes/sky-now.json` is rewritten as a mix of the
+  two sheikah themes, and the background gradient is mixed the same way. Herdr reads a changed
+  theme file live. `sky-now.json` is generated (not in the backup): the sprite writes it at start.
+- Seen: a trial fade of 20 s from day to dusk, the colours moving step by step, and back to the
+  real timing afterwards. Not seen: a real 10-minute fade at 14:30.

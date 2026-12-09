@@ -281,12 +281,12 @@
   ],
   "background": {
     "gradient": [
-      "#3b2c44",
-      "#0a1118"
+      "#0e2e38",
+      "#050d10"
     ],
     "angle": 165
   },
-  "theme": "sheikah-dawn",
+  "theme": "sky-now",
   "terminal_padding": [
     14,
     12
