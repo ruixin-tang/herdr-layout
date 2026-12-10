@@ -236,3 +236,10 @@ Outside Herdr:
   theme file live. `sky-now.json` is generated (not in the backup): the sprite writes it at start.
 - Seen: a trial fade of 20 s from day to dusk, the colours moving step by step, and back to the
   real timing afterwards. Not seen: a real 10-minute fade at 14:30.
+
+## 10 Dec: one voice for a Dutch word
+
+- A click on a word said it twice, by Claire and by Xander. Cause: `say` fell back to Xander
+  whenever Claire's `say` ended as failed, and a `say` that is cut off by the next one (pkill)
+  also ends as failed. Now Xander is only used when Claire is not installed (`say -v "?"`).
+- Seen: Claire (Enhanced) is installed, the mod reloads clean. Not heard: I did not play a word.

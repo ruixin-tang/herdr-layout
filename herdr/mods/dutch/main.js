@@ -52,7 +52,9 @@ const meaning = (x) => [x.zh, x.en].filter(Boolean).join(" · ");
 // Said out loud by a Dutch voice of the Mac, a little slower than it talks by itself: Claire
 // (Enhanced), which I downloaded in System Settings, or else Xander, who is always there. A new
 // word or sentence cuts off the one still being said.
-const say = (text) => { if (text) exec("sh", ["-c", 'pkill -x say; say -v "Claire (Enhanced)" -r 150 "$1" 2>/dev/null || say -v Xander -r 150 "$1"', "sh", text], { timeout: 60000 }).catch(() => null); };
+// Xander only when Claire is not installed, not when her voice was cut off: a cut-off "say" also
+// ends as failed, and then Xander spoke over the next Claire (two voices on one click).
+const say = (text) => { if (text) exec("sh", ["-c", 'pkill -x say; v="Claire (Enhanced)"; say -v "?" | grep -q "^$v " || v=Xander; exec say -v "$v" -r 150 "$1"', "sh", text], { timeout: 60000 }).catch(() => null); };
 const load = async (path) => { try { return JSON.parse(await readTextFile(path)); } catch { return null; } };
 
 export default class Dutch extends View {
