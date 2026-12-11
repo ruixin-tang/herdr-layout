@@ -243,3 +243,10 @@ Outside Herdr:
   whenever Claire's `say` ended as failed, and a `say` that is cut off by the next one (pkill)
   also ends as failed. Now Xander is only used when Claire is not installed (`say -v "?"`).
 - Seen: Claire (Enhanced) is installed, the mod reloads clean. Not heard: I did not play a word.
+
+## 11 Dec: not "new" when a session works on it
+
+- my-work: a row that has a session (the same match as the "→ session" link on the row) is never
+  marked "new", and loses the mark once a session exists. Checked each round, in `track`.
+- Seen: the mod reloads clean and the new list is empty. Not seen: a marked row losing its mark,
+  since I do not know which row was marked before.

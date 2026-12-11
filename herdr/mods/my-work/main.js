@@ -156,7 +156,9 @@ export default class MyWork extends View {
     if (!this.known) this.known = Object.fromEntries(urls.map((u) => [u, now]));
     for (const u of urls) { if (!(u in this.known) && !this.fresh.includes(u)) this.fresh.push(u); this.known[u] = now; }
     for (const u of Object.keys(this.known)) if (now - this.known[u] > AWAY) delete this.known[u];
-    this.fresh = this.fresh.filter((u) => urls.includes(u));
+    // Not new when a session is already working on it: I know about it.
+    const sessions = agents(), busy = (u) => { const x = items.find((i) => i.url === u); return Boolean(x && agentFor(x, sessions)); };
+    this.fresh = this.fresh.filter((u) => urls.includes(u) && !busy(u));
     localStorage.setItem("actionKnown", JSON.stringify(this.known)); localStorage.setItem("actionNew", JSON.stringify(this.fresh));
     const list = this.fresh.map((u) => { const x = items.find((i) => i.url === u); return { url: u, title: x.title, tab: x.tab }; });
     if (JSON.stringify(shared("my-work.new") ?? []) !== JSON.stringify(list)) setShared("my-work.new", list);
