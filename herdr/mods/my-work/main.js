@@ -414,8 +414,10 @@ export default class MyWork extends View {
 
   row(item, list, t) {
     const agent = item.merged ? null : agentFor(item, list);
-    // Only a ticket or a PR to review is picked up; my own PRs are not.
-    const pickable = (item.ticket || item.role === "reviewer") && repoOf(item) && !agent;
+    // Only a ticket or a PR to review is picked up; my own PRs are not. Nor what waits for
+    // production: that is only there for the record (its session, when it still has one, stays).
+    const record = item.side === "production";
+    const pickable = (item.ticket || item.role === "reviewer") && repoOf(item) && !agent && !record;
     const prUrl = item.pr?.url ?? (item.ticket ? null : item.url);
     const ci = CI[this.ci[prUrl]], pull = this.pull[prUrl], tree = pull?.branch ? this.trees[pull.branch] : null, live = this.shipped[prUrl];
     const trail = Boolean(item.pr || ci || pull?.branch), isNew = item.side === "action" && this.fresh.includes(item.url);
@@ -432,7 +434,7 @@ export default class MyWork extends View {
           .tooltip("New since your last look. Click: seen").on_click((_e, cx) => { this.saw(item.url); cx.notify(); }).child("new")))
         .child(div().id(`open-${item.url}`).flex_1().min_w(0).truncate().cursor_pointer().child(item.title)
           // A PR: open it. A ticket: to its agent, or pick it up.
-          .on_click((_e, cx) => { this.saw(item.url); if (!item.ticket) exec("open", [item.url]); else if (agent) run("pane.focus", { pane: agent.pane }); else this.pickUp(item, cx); })))
+          .on_click((_e, cx) => { this.saw(item.url); if (!item.ticket || (record && !agent)) exec("open", [item.url]); else if (agent) run("pane.focus", { pane: agent.pane }); else this.pickUp(item, cx); })))
       .child(h_flex().pl(30).gap(2).items_center().text_size(11).text_color(t.dim)
         .child(this.link(`id-${item.url}`, item.id, t.dim, t, () => { exec("open", [item.url]); }))
         .child(div().flex_1().min_w(0).truncate().child(`· ${item.meta}`))

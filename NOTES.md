@@ -301,3 +301,10 @@ Outside Herdr:
   office too the watching now lasts the episode's length from `words.json` plus 20 seconds; 8
   minutes only when the length is not known. "Kort vandaag" at home no longer sets 8 minutes.
 - Not seen: a lesson with the new time (today's was already done, streak 17).
+
+## 11 Dec: waiting for production is for the record
+
+- Rows under "Waiting for production" no longer offer "Pick up" / "Review", and a click on the
+  title opens the ticket instead of starting a session. A row that still has a session keeps
+  its link to it.
+- Seen: DIL-1532 and DIL-1163 without the link, DIL-1537 with its session link.
