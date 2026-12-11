@@ -5,7 +5,8 @@ import { exec, theme, checking, shared, setShared, props, closeOverlay, notify, 
 // The Dutch lesson, as a dialog over the whole window: every day my calendar has a
 // "Dutch" event, the forest sprite opens this when it starts, and it stays in the way
 // until the lesson is over. How much that is depends on where I am (the weather mod knows):
-//   at the office   the NOS Journaal in Makkelijke Taal, WATCH minutes: I have a train to catch
+//   at the office   the NOS Journaal in Makkelijke Taal, as long as the episode is (WATCH minutes
+//                   when words.json does not know its length): I have a train to catch
 //   at home         the whole Journaal, then QUIZ of its words (each one until I have it right),
 //                   then LISTEN minutes of a slow podcast on Xitun
 //   by itself       however it is opened, the Journaal opens at once in a new Chrome window
@@ -75,8 +76,9 @@ export default class Dutch extends View {
       this.words = await load(WORDS());
       if (!shared(KEY())?.watchAt) {
         const plan = demo() || shared("my-work.place") === "home" ? "home" : "office";
-        // At home to the end of the episode (and a little for the page to start), else the fixed time.
-        this.set({ watchAt: Date.now(), stage: "watch", plan, watchMs: plan === "home" && this.words?.seconds && !demo() ? (this.words.seconds + 20) * 1000 : T().watch });
+        // To the end of the episode (and a little for the page to start): one is 7 minutes, the
+        // next 9. Only when its length is not known the fixed time.
+        this.set({ watchAt: Date.now(), stage: "watch", plan, watchMs: this.words?.seconds && !demo() ? (this.words.seconds + 20) * 1000 : T().watch });
         cover("news", this.words?.url ?? URL);
       }
       this.enter();
@@ -170,11 +172,11 @@ export default class Dutch extends View {
   }
 
   // "Kort vandaag": the lesson at home without its extra parts, as at the office. Still watching:
-  // WATCH minutes from the start and then done. Already in the quiz or listening: done now.
+  // to the end of the episode and then done. Already in the quiz or listening: done now.
   short() {
     const s = shared(KEY()) ?? {};
     if (s.stage !== "watch") { this.set({ plan: "office" }); cover("close"); return this.finish(); }
-    this.set({ plan: "office", watchMs: T().watch });
+    this.set({ plan: "office" });
     // The click put Herdr over the Journaal, which plays on: bring it back. The covers get
     // their new end time ("dark" replaces the one that runs).
     this.enter(); cover("front", "x");
@@ -261,7 +263,7 @@ export default class Dutch extends View {
           .when(stage === "watch" && !demo(), (el) => el.child(h_flex().gap(2).items_center()
             .child(div().text_size(11).text_color(t.dim).child("Later:"))
             .children([[15, "15 min"], [30, "30 min"], [60, "1 uur"]].map(([m, label]) => this.button(`dutch-later-${m}`, label, t, () => { this.later(m); })))))
-          .when(home && !demo(), (el) => el.child(this.button("dutch-short", stage === "watch" ? "Kort vandaag (8 min, geen woorden en luisteren)" : "Stop hier (telt mee)", t, (_e, cx) => { this.short(); cx.notify(); })))
+          .when(home && !demo(), (el) => el.child(this.button("dutch-short", stage === "watch" ? "Kort vandaag (alleen het Journaal, geen woorden en luisteren)" : "Stop hier (telt mee)", t, (_e, cx) => { this.short(); cx.notify(); })))
           .child(this.button("dutch-skip", this.armed ? (kept ? `Zeker? Je reeks van ${streak} stopt. Klik nog een keer.` : "Zeker? Klik nog een keer.") : "Niet vandaag (skip)", t, (_e, cx) => {
             if (!this.armed) { this.armed = true; cx.notify(); return; }
             // `lost`: what the streak was, for when the day turns out to be a sick day (the sprite's "sick").

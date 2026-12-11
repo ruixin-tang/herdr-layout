@@ -294,3 +294,10 @@ Outside Herdr:
   without one); by itself it still only opens from the calendar time on.
 - Seen: the lesson started at 15:19 (stage "watch", 8 minutes, streak 16 before it). Not seen:
   the streak going to 17 at the end.
+
+## 11 Dec: the lesson lasts as long as the episode
+
+- The Journaal is not always 8 minutes (today's was 8:30, and the lesson stopped at 8:00). At the
+  office too the watching now lasts the episode's length from `words.json` plus 20 seconds; 8
+  minutes only when the length is not known. "Kort vandaag" at home no longer sets 8 minutes.
+- Not seen: a lesson with the new time (today's was already done, streak 17).
