@@ -17,8 +17,9 @@ const REPOS = ["floryn", "ais"];
 // A ticket without a PR starts in the platform; a PR in a repo I have no checkout of starts nowhere.
 // My open PRs with their CI state, and my PRs merged in the last days, in one call.
 // For the open ones also the branch, and each review thread's state and last comment (whose turn it is).
-const GQL = `query($open:String!,$merged:String!){
+const GQL = `query($open:String!,$merged:String!,$reviewed:String!){
   viewer{login}
+  reviewed:search(query:$reviewed,type:ISSUE,first:50){nodes{... on PullRequest{url mergeQueueEntry{state}}}}
   open:search(query:$open,type:ISSUE,first:50){nodes{... on PullRequest{url headRefName reviewDecision mergeQueueEntry{state} commits(last:1){nodes{commit{statusCheckRollup{state}}}}
     reviewThreads(first:60){nodes{isResolved comments(last:1){nodes{url author{login}}}}}}}}
   merged:search(query:$merged,type:ISSUE,first:20){nodes{... on PullRequest{url number title headRefName bodyText repository{name owner{login}} mergeCommit{oid} labels(first:10){nodes{name}}}}}}`;
@@ -130,7 +131,7 @@ export default class MyWork extends View {
       // My ticket with an open PR of mine: GitHub says whose move it is, not the ticket's status
       // (DIL-1271 stood in Doing while its PR was waiting for the reviewer).
       // A ticket I review, not asked (again) on GitHub: my review is in, so it waits for the author.
-      if (x.role === "reviewer" && pr && this.reviewed.includes(pr.url)) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "waiting", meta: `${ROLE[x.role]} · ${x.status} · PR: my review is in`, people: people(x), pr, ticket: true, role: x.role };
+      if (x.role === "reviewer" && pr && this.reviewed.includes(pr.url)) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "waiting", meta: `${ROLE[x.role]} · ${x.status} · PR: ${this.reviewedQueue?.[pr.url] ? (QUEUE[this.reviewedQueue[pr.url]] ?? "In merge queue").toLowerCase() : "my review is in"}`, people: people(x), pr, ticket: true, role: x.role };
       const own = x.role === "owner" && pr ? this.prs.find((p) => p.url === pr.url && p.role !== "reviewer" && !p.merged) : null;
       return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, ...(pr ? [String(pr.number)] : [])], url: x.url, title: x.title, side: own ? own.side : ticketSide(x), meta: `${ROLE[x.role]} · ${x.status}${own ? ` · PR: ${own.meta.toLowerCase()}` : ""}`, people: people(x), pr, ticket: true, role: x.role };
     });
@@ -237,12 +238,16 @@ export default class MyWork extends View {
         const [authored, review] = [await this.gh(mine), await this.gh(["--review-requested=@me", "--state=open", "--limit=50"])];
         // Asked of me by name; the rest of the review requests go to a team I am in.
         const direct = await this.gh(["user-review-requested:@me", "--state=open", "--limit=50"]);
-        // Open PRs I have already given a review on: until I am asked again they wait for their author.
-        this.reviewed = (await this.gh(["--reviewed-by=@me", "--state=open", "--limit=50"])).map((p) => p.url);
         const has = (list, pr) => list.some((p) => p.url === pr.url);
         const since = new Date(Date.now() - SHIPPED_DAYS * 86400000).toISOString().slice(0, 10);
-        const g = await exec("gh", ["api", "graphql", "-f", `query=${GQL}`, "-f", "open=is:pr is:open author:@me", "-f", `merged=is:pr is:merged author:@me merged:>=${since}`]);
+        const g = await exec("gh", ["api", "graphql", "-f", `query=${GQL}`, "-f", "open=is:pr is:open author:@me", "-f", "reviewed=is:pr is:open reviewed-by:@me", "-f", `merged=is:pr is:merged author:@me merged:>=${since}`]);
         const data = g.code === 0 ? JSON.parse(g.stdout).data : { open: { nodes: [] }, merged: { nodes: [] } };
+        // Open PRs I have already given a review on: until I am asked again they wait for their
+        // author, and once the author clicked Merge, for the merge queue.
+        if (g.code === 0) {
+          this.reviewed = data.reviewed.nodes.map((n) => n.url);
+          this.reviewedQueue = Object.fromEntries(data.reviewed.nodes.filter((n) => n.mergeQueueEntry).map((n) => [n.url, n.mergeQueueEntry.state]));
+        }
         const decided = (d) => data.open.nodes.filter((n) => n.reviewDecision === d), approved = decided("APPROVED"), changes = decided("CHANGES_REQUESTED");
         this.ci = Object.fromEntries(data.open.nodes.map((n) => [n.url, n.commits.nodes[0]?.commit.statusCheckRollup?.state ?? null]));
         // A thread waits for me when it is open and someone else spoke last.

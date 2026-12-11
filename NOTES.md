@@ -250,3 +250,10 @@ Outside Herdr:
   marked "new", and loses the mark once a session exists. Checked each round, in `track`.
 - Seen: the mod reloads clean and the new list is empty. Not seen: a marked row losing its mark,
   since I do not know which row was marked before.
+
+## 11 Dec: merge queue on a ticket I review
+
+- my-work: a ticket I review whose PR is in the merge queue said "PR: my review is in". The queue
+  state was only read for my own PRs. Now the PRs I reviewed come from the same GraphQL call
+  (with `mergeQueueEntry`), which also drops one `gh search` per round (4 left).
+- Seen: DIL-1163 "Reviewer · Review · PR: in merge queue · ci running" under "Waiting for others".
