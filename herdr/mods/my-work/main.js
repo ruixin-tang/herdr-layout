@@ -80,6 +80,7 @@ export default class MyWork extends View {
     // Per PR url: its branch and the review threads waiting for my answer; per branch: its worktree; per merged PR url: where it is.
     this.pull = {}; this.trees = {}; this.shipped = {}; this.recaps = []; this.recapAt = null;
     // Merged PRs known to be on production, and the ones whose deploy instructions I ticked off.
+    this.past = []; this.noProduction = {};
     this.live = stored("live") ?? {}; this.deployDone = stored("deployDone") ?? [];
     if (checking()) return;
     this.loadTickets(cx); this.loadPrs(cx);
@@ -125,13 +126,13 @@ export default class MyWork extends View {
       : [x.owner && x.role !== "owner" ? `Owner: ${x.owner}` : null, x.reviewer && x.role !== "reviewer" ? `Reviewer: ${x.reviewer}` : null].filter(Boolean).join(" · ") || null;
     // A ticket in Review whose PR is merged (and that has no open PR left) is done: it only
     // waits for Notion to move it to Done, so it leaves the list.
-    // Until that PR is on production it stands under "Waiting for production", when it is a PR of
-    // mine (for someone else's PR the panel does not know where it is).
-    const landing = (x) => this.prs.find((p) => p.merged && p.side === "production" && p.url === this.ticketPrs[x.id]?.url);
-    const done = (x) => x.status === "Review" && this.ticketPrs[x.id]?.note === "merged" && !landing(x);
-    const ticketRows = this.tickets.filter((x) => !done(x)).map((x) => {
+    // Until that PR is on production it stands under "Waiting for production", for a ticket I own
+    // and for one I review alike; also when the ticket has left my list (Done) in the meantime.
+    const landing = (x) => this.ticketPrs[x.id]?.note === "merged" && this.ticketPrs[x.id].live === false;
+    const done = (x) => (x.goneAt || x.status === "Review") && this.ticketPrs[x.id]?.note === "merged" ? !landing(x) : Boolean(x.goneAt);
+    const ticketRows = [...this.tickets, ...this.past].filter((x) => !done(x)).map((x) => {
       const pr = this.ticketPrs[x.id] ?? null;
-      if (x.status === "Review" && pr?.note === "merged" && landing(x)) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "production", meta: `${ROLE[x.role]} · ${x.status} · PR: ${landing(x).meta.toLowerCase()}`, people: people(x), pr, ticket: true, role: x.role };
+      if (landing(x) && (x.goneAt || x.status === "Review")) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "production", meta: `${ROLE[x.role] ? `${ROLE[x.role]} · ` : ""}${x.goneAt ? "Done" : x.status} · PR: merged · not on production yet`, people: people(x), pr, ticket: true, role: x.role };
       if (pr && reviews.some((p) => p.url === pr.url && p.side === "action")) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "action", meta: `${ROLE[x.role]} · review requested`, people: people(x), pr, ticket: true, role: "reviewer" };
       // My ticket with an open PR of mine: GitHub says whose move it is, not the ticket's status
       // (DIL-1271 stood in Doing while its PR was waiting for the reviewer).
@@ -179,6 +180,11 @@ export default class MyWork extends View {
         if (!text) return;
         const cache = JSON.parse(text);
         const fresh = cache.tickets.some((x) => !(x.id in this.ticketPrs));
+        // A ticket that went to Done in the last days (the sync keeps those, whole): while its
+        // merged PR is not on production yet it still shows, under "Waiting for production".
+        const past = (cache.done ?? []).filter((d) => d.url && !cache.tickets.some((y) => y.id === d.id)).map((d) => ({ ...d, goneAt: d.at }));
+        const gone = past.filter((x) => !this.past.some((y) => y.id === x.id));
+        this.past = past;
         this.tickets = cache.tickets; this.ticketsAt = cache.loadedAt; this.publish();
         // A ticket that moved to Done since the last look: the Korok cheers.
         const seen = Number(localStorage.getItem("doneSeen") ?? 0);
@@ -188,7 +194,7 @@ export default class MyWork extends View {
           this.cheer(done.length > 1 ? `${done.length} tickets done` : `DIL-${done[0].id} done`);
         }
         cx.notify();
-        if (fresh) this.loadTicketPrs(cx);
+        if (fresh || gone.length) this.loadTicketPrs(cx);
       } catch { /* a half-written cache: the next read gets it */ }
     });
   }
@@ -197,6 +203,24 @@ export default class MyWork extends View {
 
   // Is a merged PR on production: its merge commit is in the production branch
   // and that branch's last deploy went through. Remembered once true.
+  // The same for a merged PR found by its ticket (mine or someone else's): only its url is known.
+  // A repo without a production branch has nothing to wait for.
+  async landed(pr) {
+    if (this.live[pr.url]) return true;
+    const [, owner, name] = pr.url.match(/github\.com\/([^/]+)\/([^/]+)\/pull\//) ?? [];
+    if (!owner) return null;
+    const repo = `repos/${owner}/${name}`;
+    if (!(repo in this.noProduction)) {
+      const branch = await exec("gh", ["api", `${repo}/branches/production`, "--jq", ".name"]);
+      if (branch.code !== 0 && !/not found/i.test(branch.stderr + branch.stdout)) return null;
+      this.noProduction[repo] = branch.code !== 0;
+    }
+    if (this.noProduction[repo]) return true;
+    const sha = await exec("gh", ["api", `${repo}/pulls/${pr.number}`, "--jq", ".merge_commit_sha"]);
+    if (sha.code !== 0 || !sha.stdout.trim()) return null;
+    return this.isLive({ url: pr.url, repository: { owner: { login: owner }, name }, mergeCommit: { oid: sha.stdout.trim() } });
+  }
+
   async isLive(pr) {
     if (this.live[pr.url]) return true;
     const repo = `repos/${pr.repository.owner.login}/${pr.repository.name}`;
@@ -221,11 +245,14 @@ export default class MyWork extends View {
     cx.spawn(async (cx) => {
       try {
         // One search for all tickets ("DIL-1 OR DIL-2 ..."), not one each.
-        const all = this.tickets.length ? await this.gh([...this.tickets.flatMap((x, i) => [...(i ? ["OR"] : []), `DIL-${x.id}`]), "--match=title", "--owner=floryndev", "--limit=60"]) : [];
-        for (const x of this.tickets) {
+        const tickets = [...this.tickets, ...this.past];
+        const all = tickets.length ? await this.gh([...tickets.flatMap((x, i) => [...(i ? ["OR"] : []), `DIL-${x.id}`]), "--match=title", "--owner=floryndev", "--limit=60"]) : [];
+        for (const x of tickets) {
           const found = all.filter((pr) => new RegExp(`DIL-${x.id}(\\D|$)`, "i").test(pr.title));
           const pr = found.find((p) => p.state === "open") ?? found[0];
-          this.ticketPrs[x.id] = pr ? { id: prId(pr), number: pr.number, url: pr.url, note: pr.isDraft ? "draft" : pr.state === "open" ? "" : pr.state } : null;
+          // Merged: is it on production? (false: not yet; null: could not ask)
+          const live = pr?.state === "merged" ? await this.landed(pr) : null;
+          this.ticketPrs[x.id] = pr ? { id: prId(pr), number: pr.number, url: pr.url, note: pr.isDraft ? "draft" : pr.state === "open" ? "" : pr.state, live } : null;
         }
       } catch { /* shown without PR links until the next round */ }
       finally { this.loadingTicketPrs = false; this.publish(); cx.notify(); }

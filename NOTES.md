@@ -270,3 +270,18 @@ Outside Herdr:
 - Foxes: fox-merging.svg and fox-production.svg are copies of the sleeping fox.
 - Seen: DIL-1163 under "3. Merging". "4. Waiting for production" was empty on the Tickets tab;
   the PRs tab went from 3 to 4, not looked at.
+
+## 11 Dec: "Waiting for production" for owned and reviewed tickets
+
+- A ticket whose PR is merged goes to Done in Notion and left the list at once. Now the sync
+  (my-tickets/register.tsx) keeps a Done ticket whole (url, role, owner, reviewer) for 4 days
+  instead of id and title for 1 day, and the panel shows it under "Waiting for production" while
+  its merged PR is not on production; then it leaves. Same for a ticket still in Review.
+- Where the PR is: `landed()` in my-work asks GitHub for the merge commit and compares it with
+  the production branch, for my PRs and for PRs I reviewed. A repo without a production branch
+  (agentic-toolkit) counts as live.
+- The Done entries of today had no url yet: filled in by hand in the cache (roles only for
+  DIL-1163 and DIL-1233, so DIL-1532 shows without "Owner").
+- Seen: DIL-1532 "Done · PR: merged · not on production yet" and DIL-1163 "Reviewer · Done · PR:
+  merged · not on production yet" under "4. Waiting for production". Not seen: a row leaving
+  when production is deployed; a ticket going Done with the new sync (no type checker here).

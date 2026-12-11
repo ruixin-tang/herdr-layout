@@ -261,11 +261,14 @@ const loadMeetings = async ($: EngineInterface, now: number) => {
   return { meetings, duty: swapped ?? duty }
 }
 
-type Done = { id: number; title: string; at: number }
-const DAY_MS = 24 * 60 * 60 * 1000
+// The whole ticket as it last was (url, role, owner, reviewer), and when it was found Done.
+type Done = Partial<Ticket> & { id: number; title: string; at: number }
+// Kept for four days: the panel shows a Done ticket under "Waiting for production" until its
+// merged PR is live, and that can take a weekend.
+const DAY_MS = 4 * 24 * 60 * 60 * 1000
 
-// A ticket that left my open list and now has status Done, kept for a day:
-// the Herdr panel has a Korok cheer for each.
+// A ticket that left my open list and now has status Done, kept for a while:
+// the Herdr panel has a Korok cheer for each, and follows its PR to production.
 const writeCache = async ($: EngineInterface, tickets: Ticket[], loadedAt: number) => {
   let before: { tickets: Ticket[]; done?: Done[] } = { tickets: [] }
   try {
@@ -292,7 +295,7 @@ const writeCache = async ($: EngineInterface, tickets: Ticket[], loadedAt: numbe
         ...done,
         ...gone
           .filter(ticket => answer.results.some(row => row.id === ticket.id))
-          .map(ticket => ({ id: ticket.id, title: ticket.title, at: loadedAt })),
+          .map(ticket => ({ ...ticket, status: 'Done', at: loadedAt })),
       ]
     } catch {
       // asked again when the next ticket leaves the list
