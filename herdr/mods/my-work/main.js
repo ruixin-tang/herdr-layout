@@ -10,7 +10,8 @@ const CACHE = `${home()}/.cache/my-work/tickets.json`;
 // every 15 seconds) fetches the tickets from Notion at once. ASK_MS: how long I wait for that.
 const REQUEST = `${home()}/.cache/my-work/refresh.json`, ASK_MS = 60000;
 const ROLE = { owner: "Owner", reviewer: "Reviewer", pairbuddy: "Pairbuddy" };
-const SECTIONS = [["action", "Requires my action"], ["waiting", "Waiting for others"], ["team", "Asked of the whole team"], ["shipped", "Shipped"]];
+// "merging": in the merge queue. "production": merged, not on production yet (once it is live it leaves the list).
+const SECTIONS = [["action", "Requires my action"], ["waiting", "Waiting for others"], ["merging", "Merging"], ["production", "Waiting for production"], ["team", "Asked of the whole team"]];
 const PR_FIELDS = "--json=number,title,url,isDraft,state,repository";
 // Where a picked-up ticket starts: the repo of its PR, else the platform.
 const REPOS = ["floryn", "ais"];
@@ -124,14 +125,18 @@ export default class MyWork extends View {
       : [x.owner && x.role !== "owner" ? `Owner: ${x.owner}` : null, x.reviewer && x.role !== "reviewer" ? `Reviewer: ${x.reviewer}` : null].filter(Boolean).join(" · ") || null;
     // A ticket in Review whose PR is merged (and that has no open PR left) is done: it only
     // waits for Notion to move it to Done, so it leaves the list.
-    const done = (x) => x.status === "Review" && this.ticketPrs[x.id]?.note === "merged";
+    // Until that PR is on production it stands under "Waiting for production", when it is a PR of
+    // mine (for someone else's PR the panel does not know where it is).
+    const landing = (x) => this.prs.find((p) => p.merged && p.side === "production" && p.url === this.ticketPrs[x.id]?.url);
+    const done = (x) => x.status === "Review" && this.ticketPrs[x.id]?.note === "merged" && !landing(x);
     const ticketRows = this.tickets.filter((x) => !done(x)).map((x) => {
       const pr = this.ticketPrs[x.id] ?? null;
+      if (x.status === "Review" && pr?.note === "merged" && landing(x)) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "production", meta: `${ROLE[x.role]} · ${x.status} · PR: ${landing(x).meta.toLowerCase()}`, people: people(x), pr, ticket: true, role: x.role };
       if (pr && reviews.some((p) => p.url === pr.url && p.side === "action")) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "action", meta: `${ROLE[x.role]} · review requested`, people: people(x), pr, ticket: true, role: "reviewer" };
       // My ticket with an open PR of mine: GitHub says whose move it is, not the ticket's status
       // (DIL-1271 stood in Doing while its PR was waiting for the reviewer).
       // A ticket I review, not asked (again) on GitHub: my review is in, so it waits for the author.
-      if (x.role === "reviewer" && pr && this.reviewed.includes(pr.url)) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "waiting", meta: `${ROLE[x.role]} · ${x.status} · PR: ${this.reviewedQueue?.[pr.url] ? (QUEUE[this.reviewedQueue[pr.url]] ?? "In merge queue").toLowerCase() : "my review is in"}`, people: people(x), pr, ticket: true, role: x.role };
+      if (x.role === "reviewer" && pr && this.reviewed.includes(pr.url)) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: this.reviewedQueue?.[pr.url] ? "merging" : "waiting", meta: `${ROLE[x.role]} · ${x.status} · PR: ${this.reviewedQueue?.[pr.url] ? (QUEUE[this.reviewedQueue[pr.url]] ?? "In merge queue").toLowerCase() : "my review is in"}`, people: people(x), pr, ticket: true, role: x.role };
       const own = x.role === "owner" && pr ? this.prs.find((p) => p.url === pr.url && p.role !== "reviewer" && !p.merged) : null;
       return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, ...(pr ? [String(pr.number)] : [])], url: x.url, title: x.title, side: own ? own.side : ticketSide(x), meta: `${ROLE[x.role]} · ${x.status}${own ? ` · PR: ${own.meta.toLowerCase()}` : ""}`, people: people(x), pr, ticket: true, role: x.role };
     });
@@ -276,7 +281,7 @@ export default class MyWork extends View {
           const todo = live && steps && !this.deployDone.includes(pr.url);
           this.shipped[pr.url] = live ? "on production" : "merged, not live yet";
           merged.push({ id: `${pr.repository.name}#${pr.number}`, keys: [String(pr.number)], url: pr.url, title: pr.title, merged: true, steps: todo,
-            side: todo ? "action" : live ? "shipped" : "waiting",
+            side: todo ? "action" : live ? "shipped" : "production",
             meta: todo ? "On production · do the deploy instructions" : live ? "On production" : steps ? "Merged · not on production yet · has deploy instructions" : "Merged · not on production yet" });
         }
         // A PR merged since the last look: the Korok cheers (not for the ones found on the first run).
@@ -288,15 +293,15 @@ export default class MyWork extends View {
         this.prs = [
           ...review.map((pr) => has(direct, pr) ? row(pr, "action", "Review requested") : row(pr, "team", "Team review requested")),
           ...authored.map((pr) => queue[pr.url] === "UNMERGEABLE" ? row(pr, "action", "Merge queue: cannot merge")
-            : queue[pr.url] ? row(pr, "waiting", QUEUE[queue[pr.url]] ?? "In merge queue")
+            : queue[pr.url] ? row(pr, "merging", QUEUE[queue[pr.url]] ?? "In merge queue")
             : failed(pr) ? row(pr, "action", pr.isDraft ? "Draft · CI failed" : "CI failed")
             : asked(pr) ? row(pr, "action", `${asked(pr)} comment${asked(pr) > 1 ? "s" : ""} to answer`)
             : pr.isDraft ? row(pr, "action", "Draft") : has(changes, pr) ? row(pr, "action", "Changes requested")
             : dropped(pr) ? row(pr, "action", "Taken out of the merge queue · merge again")
             : has(approved, pr) ? row(pr, "action", "Approved") : row(pr, "waiting", "Awaiting review")),
-          // A merged PR is done and leaves the list. Only one whose deploy instructions still
-          // wait for me stays, until I mark them done.
-          ...merged.filter((m) => m.steps),
+          // A merged PR stays until it is on production ("Waiting for production"), then it is done
+          // and leaves the list; only one whose deploy instructions still wait for me stays on.
+          ...merged.filter((m) => m.steps || m.side === "production"),
         ];
         this.prsAt = Date.now(); this.prsError = null; this.publish();
       } catch (e) { this.prsError = String(e); }
@@ -429,7 +434,6 @@ export default class MyWork extends View {
     const list = agents();
     return SECTIONS.flatMap(([side, heading], n) => {
       const mine = items.filter((x) => x.side === side), open = !this.folded[side];
-      if (side === "shipped" && !mine.length) return [];
       return [
         h_flex().id(`sec-${side}`).h(26).flex_none().mt(6).px(8).gap(7).items_center().text_size(11).text_color(t.dim).rounded(7).cursor_pointer().hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => { this.folded[side] = open; cx.notify(); })

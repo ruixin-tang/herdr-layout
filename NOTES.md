@@ -257,3 +257,16 @@ Outside Herdr:
   state was only read for my own PRs. Now the PRs I reviewed come from the same GraphQL call
   (with `mergeQueueEntry`), which also drops one `gh search` per round (4 left).
 - Seen: DIL-1163 "Reviewer · Review · PR: in merge queue · ci running" under "Waiting for others".
+
+## 11 Dec: sections "Merging" and "Waiting for production"
+
+- my-work sections are now: 1 Requires my action, 2 Waiting for others, 3 Merging, 4 Waiting for
+  production, 5 Asked of the whole team. "Shipped" is gone.
+- Merging: a PR in the merge queue (mine, or one I reviewed), and its ticket.
+- Waiting for production: a merged PR of mine that is not on production yet, and its ticket (in
+  Review). Once it is live it leaves the list (deploy instructions to do stay under action).
+  For a ticket I review the panel does not know where someone else's merged PR is: it is hidden
+  as before.
+- Foxes: fox-merging.svg and fox-production.svg are copies of the sleeping fox.
+- Seen: DIL-1163 under "3. Merging". "4. Waiting for production" was empty on the Tickets tab;
+  the PRs tab went from 3 to 4, not looked at.
