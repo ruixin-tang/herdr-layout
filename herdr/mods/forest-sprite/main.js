@@ -268,7 +268,8 @@ export default class ForestSprite extends View {
   // The dialog, nearly as large as the window. By itself only when it is not open already
   // (opened after it was last closed, and not longer than half an hour ago) and the snooze is over.
   lesson(asked = false) {
-    const m = this.lessonDue();
+    // Asked for (`forest-sprite.lesson`): also before its time in the calendar, or without one.
+    const m = this.lessonDue() ?? (asked ? { start: Date.now() } : null);
     if (!m || shared("layout") !== LAYOUT) return;
     const s = shared("dutch") ?? {}, now = Date.now(), today = s.day === new Date().toDateString();
     // "Later" in the dialog (or in the notices list): not by itself before that time.

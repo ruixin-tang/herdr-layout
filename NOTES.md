@@ -285,3 +285,12 @@ Outside Herdr:
 - Seen: DIL-1532 "Done · PR: merged · not on production yet" and DIL-1163 "Reviewer · Done · PR:
   merged · not on production yet" under "4. Waiting for production". Not seen: a row leaving
   when production is deployed; a ticket going Done with the new sync (no type checker here).
+
+## 11 Dec: the lesson earlier than its calendar time
+
+- Ruixin could do the Dutch lesson before the Christmas drink after all: today is no longer a
+  free day (`forest-sprite.unfree-2026-12-11`).
+- `forest-sprite.lesson` now also opens the lesson before its time in the calendar (or on a day
+  without one); by itself it still only opens from the calendar time on.
+- Seen: the lesson started at 15:19 (stage "watch", 8 minutes, streak 16 before it). Not seen:
+  the streak going to 17 at the end.
