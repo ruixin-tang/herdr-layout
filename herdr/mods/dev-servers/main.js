@@ -56,6 +56,11 @@ export default class DevServers extends View {
         if (c === "start-all") cx.spawn(async (cx) => { await this.startAll(); cx.notify(); });
         if (c === "morning") this.morning(cx);
         if (c === "brief") this.brief(cx);
+        // `dev-servers.console-floryn-production` (or -ais-, -staging): to that repo's remote
+        // Rails console, for when an agent has a script for me to run there. The tab that is
+        // open already, else a new one. Whatever runs in it, I paste and start myself.
+        const m = /^console-(\w+)-(staging|production)$/.exec(c ?? ""), stack = m && STACKS.find((s) => s.key === m[1]);
+        if (stack) this.console(stack, m[2]);
         cx.notify();
       }
     });
@@ -147,6 +152,19 @@ export default class DevServers extends View {
       return;
     }
     this.armed = null;
+    this.open(s, env);
+    cx.notify();
+  }
+
+  // The tab that has this remote shell already (it is named after it), else a new one.
+  console(s, env) {
+    const name = `${env} ${s.label}`;
+    const tab = spaces().flatMap((x) => x.tabs ?? []).find((t) => t.name === name);
+    if (tab) run("tab.select", { id: tab.id });
+    else this.open(s, env);
+  }
+
+  open(s, env) {
     // In the repo's own space, opened again when it has none.
     // I always want the Rails console: console.exp runs the remote shell and types
     // `bin/rails c` at its first prompt (after the AWS login, which stays mine).
@@ -155,7 +173,6 @@ export default class DevServers extends View {
     const space = spaces().find((x) => x.name === s.folder || (x.folder ?? "").replace(/\/+$/, "") === folder);
     if (space) run("tab.new", { name: tab, space: space.id, folder, argv });
     else run("space.new", { name: s.folder, folder, tab, argv });
-    cx.notify();
   }
 
   link(id, label, color, t, fn) {

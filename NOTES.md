@@ -392,3 +392,13 @@ Outside Herdr:
 - Tried with the stand-in shell: two rounds (end, Enter, back in the console), Ctrl+C closes.
   Not seen: a real session timing out (if it hangs instead of ending, nothing is offered).
   Tabs that were already open still run the old script.
+
+## 16 Dec: jump to a remote console by command
+
+- `herdr-app do dev-servers.console-<floryn|ais>-<staging|production>` shows that repo's remote
+  console tab: the one that is open already (named "staging Platform", "production AIS", ...),
+  else a new one (remote shell, then `bin/rails c`). Meant for agents that have a script for
+  me to run there; pasting and running stays mine.
+- Seen: from another space it showed the open "staging Platform" tab and made no second one.
+  Not tried: the case with no tab open (it starts a real remote shell), and production.
+- Not done yet: the rule in `~/.claude/CLAUDE.md` that tells agents to use it (waiting for a yes).
