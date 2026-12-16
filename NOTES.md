@@ -358,3 +358,11 @@ Outside Herdr:
 - Seen: the list written by a new session, 17 tickets (9 normal, 5 Lock down SQL, 3 hubspot
   gem), 3 to review; and the project tag in "My work" on DIL-1415, DIL-1564, DIL-1563. Not
   seen: the "Pick up" panel itself after this change (My work was showing; I left it there).
+
+## 16 Dec: "Pick up" grouped by project
+
+- Inside each section the tickets of one project stand together under the project's name (its
+  colour, a count), projects by name; the normal tickets follow under "Normal tickets". The tag
+  per row is gone there (the heading says it). "My work" keeps its tag per row, ungrouped.
+- Seen: "To review" with Lock down SQL (1) and Normal tickets (2); "To pick up" with Lock down
+  SQL (4), then Remove legacy hubspot-ruby gem (3).

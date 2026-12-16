@@ -7,7 +7,8 @@ import { exec, readTextFile, theme, home, checking, agents, run, spaces } from "
 //                 (lines added and removed, files), so I can see what fits in the time I have
 //   To pick up    in Todo without an owner
 //   Blocked       in Todo without an owner, labelled Blocked: folded away
-// A ticket of a project carries that project's name as a coloured tag; a normal ticket has none.
+// Inside each section the tickets of one project stand together under its name (one colour per
+// project), and the normal tickets follow under "Normal tickets".
 // Project tickets are only listed for the projects I am on (the sync leaves the others out).
 // The list comes from a cache the Claude Code mod `my-tickets` keeps fresh (it can reach Notion;
 // this panel can't); the PR sizes come from GitHub, in one request for all of them.
@@ -24,6 +25,11 @@ const sideOf = (x) => (x.status === "Review" ? "review" : x.blocked ? "blocked" 
 // A project keeps its colour: the same name, the same one of these.
 const TINTS = ["ansi4", "ansi5", "ansi6", "ansi3", "ansi2"];
 const tintOf = (name) => TINTS[[...name].reduce((sum, c) => sum + c.charCodeAt(0), 0) % TINTS.length];
+// [[project, its tickets], ..., [null, the normal tickets]]: the projects by name, the tickets as they came.
+const groups = (tickets) => {
+  const names = [...new Set(tickets.map((x) => x.project).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  return [...names, null].map((name) => [name, tickets.filter((x) => (x.project ?? null) === name)]).filter(([, of]) => of.length);
+};
 
 export default class Pickup extends View {
   init(_props, cx) {
@@ -122,14 +128,11 @@ export default class Pickup extends View {
       : this.link(`pick-${x.id}`, armed ? `Click again: ${review ? "review" : "pick up"}` : review ? "Review" : "Pick up", armed ? t.blocked : t.muted, t, (_e, cx) => this.pickUp(x, cx));
     return v_flex().flex_none().px(8).py(5).gap(2).rounded(8).hover((s) => s.bg(t.hover))
       .child(h_flex().gap(6).items_center()
-        // Of a project: its name, in that project's colour. A normal ticket: nothing here.
-        .when(Boolean(x.project), (el) => el.child(div().id(`project-${x.id}`).px(5).rounded(4).flex_none().max_w(110).truncate().text_size(10).font_semibold()
-          .border_1().border_color(t[tintOf(x.project)]).text_color(t[tintOf(x.project)]).tooltip(`Project: ${x.project}`).child(x.project)))
         .when(Boolean(x.urgent), (el) => el.child(div().px(5).rounded(4).flex_none().text_size(10).font_semibold().bg(t.ansi1).text_color(t.accent_foreground).child("SPOED")))
         .child(div().id(`open-${x.id}`).flex_1().min_w(0).truncate().cursor_pointer().child(x.title).on_click(() => { exec("open", [x.url]); })))
       .child(h_flex().gap(2).items_center().text_size(11).text_color(t.dim)
         .child(this.link(`id-${x.id}`, `DIL-${x.id}`, t.dim, t, () => { exec("open", [x.url]); }))
-        .child(div().flex_1().min_w(0).truncate().child(`· ${[x.project ? null : "Normal ticket", x.type, review && x.owner ? `Owner: ${x.owner}` : null].filter(Boolean).join(" · ")}`))
+        .child(div().flex_1().min_w(0).truncate().child(`· ${[x.type, review && x.owner ? `Owner: ${x.owner}` : null].filter(Boolean).join(" · ")}`))
         .when(!review, (el) => el.child(hand)))
       // In Review: its PR and how much there is to read.
       .when(review, (el) => el.child(h_flex().gap(2).items_center().text_size(11).text_color(t.dim)
@@ -165,7 +168,17 @@ export default class Pickup extends View {
                 .on_click((_e, cx) => { this.folded[side] = open; cx.notify(); })
                 .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none())
                 .child(div().text_color(side === "blocked" ? t.dim : t.foreground).child(`${n + 1}. ${heading}`)).child(div().text_color(t.muted).child(String(mine.length))),
-              ...(open ? mine.map((x) => this.row(x, list, t)) : []),
+              // Inside a section the tickets of one project stand together, under that project's
+              // name in its colour; the normal tickets come after them, under their own line.
+              ...(open ? groups(mine).flatMap(([project, of]) => [
+                h_flex().flex_none().mt(4).px(8).gap(6).items_center().text_size(10.5)
+                  .child(div().px(5).rounded(4).flex_none().max_w(220).truncate().font_semibold().map((el) => (project
+                    ? el.border_1().border_color(t[tintOf(project)]).text_color(t[tintOf(project)]).child(project)
+                    : el.text_color(t.muted).child("Normal tickets"))))
+                  .child(div().text_color(t.dim).child(String(of.length)))
+                  .child(div().flex_1().h(1).bg(t.border)),
+                ...of.map((x) => this.row(x, list, t)),
+              ]) : []),
             ];
           }))
           .when(!this.at, (e) => e.child(div().p(8).text_size(11).text_color(t.dim).whitespace_normal().child("Nothing yet: the list arrives once a Claude Code session has synced it.")))
