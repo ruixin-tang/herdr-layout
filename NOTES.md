@@ -374,3 +374,9 @@ Outside Herdr:
   tab) has no such line. The tag per row is gone.
 - In both panels a ticket is a card with a border, and its title is shown whole (it wraps).
 - Seen in both panels: the borders, two-line titles, the group lines.
+
+## 16 Dec: a demo of the short lesson
+
+- `herdr-app do forest-sprite.demo-short`: the short Dutch lesson (as at the office: only the
+  Journaal, no quiz, no listening) in 45 seconds. Like `demo`, nothing of it counts.
+- Seen: it started with plan "office" and was done after the 45 seconds; the real streak untouched.

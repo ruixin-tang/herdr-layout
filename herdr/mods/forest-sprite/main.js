@@ -102,6 +102,8 @@ export default class ForestSprite extends View {
           if (/^streak-\d+$/.test(c)) setShared("dutch", { ...(shared("dutch") ?? {}), streak: Number(c.slice(7)), lost: null });
           // The whole lesson at home in two minutes, to show it: nothing of it counts.
           if (c === "demo") openOverlay({ mod: "dutch", kind: "dialog", width: (this.win?.[0] ?? 1100) - 60, height: (this.win?.[1] ?? 700) - 60, props: { demo: true, wide: this.win?.[0] ?? 1100 } });
+          // The short lesson (as at the office: only the Journaal) in 45 seconds; nothing of it counts either.
+          if (c === "demo-short") openOverlay({ mod: "dutch", kind: "dialog", width: (this.win?.[0] ?? 1100) - 60, height: (this.win?.[1] ?? 700) - 60, props: { demo: "short", wide: this.win?.[0] ?? 1100 } });
           // The words of the last Journaal, without a lesson.
           if (c === "refresh") this.refresh(true);
           if (c === "words") openOverlay({ mod: "dutch", kind: "dialog", width: Math.min((this.win?.[0] ?? 1100) - 60, 1300), height: Math.min((this.win?.[1] ?? 700) - 60, 760), props: { look: true } });

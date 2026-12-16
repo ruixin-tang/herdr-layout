@@ -75,7 +75,8 @@ export default class Dutch extends View {
     cx.spawn(async (cx) => {
       this.words = await load(WORDS());
       if (!shared(KEY())?.watchAt) {
-        const plan = demo() || shared("my-work.place") === "home" ? "home" : "office";
+        // (demo: "short" shows the short lesson, as at the office: only the Journaal.)
+        const plan = props()?.demo === "short" ? "office" : demo() || shared("my-work.place") === "home" ? "home" : "office";
         // To the end of the episode (and a little for the page to start): one is 7 minutes, the
         // next 9. Only when its length is not known the fixed time.
         this.set({ watchAt: Date.now(), stage: "watch", plan, watchMs: this.words?.seconds && !demo() ? (this.words.seconds + 20) * 1000 : T().watch });
