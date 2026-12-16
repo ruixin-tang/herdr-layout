@@ -308,3 +308,11 @@ Outside Herdr:
   title opens the ticket instead of starting a session. A row that still has a session keeps
   its link to it.
 - Seen: DIL-1532 and DIL-1163 without the link, DIL-1537 with its session link.
+
+## 16 Dec: a smaller fox on the laptop
+
+- The fox floats over the session list in the sidebar and hid rows on the laptop. In the compact
+  view (shared "compact") it is now 32 instead of 56 wide and high, and what it says is one line
+  (no "Clicked N times today").
+- Seen: with a shortcut tip it is about 80 high instead of 130. Not seen: the large screen after
+  this change (the size there is the same code path with 56).
