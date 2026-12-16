@@ -8,6 +8,7 @@ import { exec, readTextFile, theme, home, checking, agents, run, spaces } from "
 //   To pick up    in Todo without an owner
 //   Blocked       in Todo without an owner, labelled Blocked: folded away
 // A ticket of a project carries that project's name as a coloured tag; a normal ticket has none.
+// Project tickets are only listed for the projects I am on (the sync leaves the others out).
 // The list comes from a cache the Claude Code mod `my-tickets` keeps fresh (it can reach Notion;
 // this panel can't); the PR sizes come from GitHub, in one request for all of them.
 const PICKUP = `${home()}/.cache/my-work/pickup.json`;
@@ -39,6 +40,8 @@ export default class Pickup extends View {
         const text = await readTextFile(PICKUP);
         if (!text) return;
         const cache = JSON.parse(text);
+        // Written by a session that still runs an older sync (project tickets of every project): not this one.
+        if (cache.rule !== "my-projects") return;
         this.tickets = cache.tickets; this.at = cache.loadedAt;
         // The PRs again when the tickets in Review changed, and every ten minutes (a PR grows).
         const ids = this.tickets.filter((x) => x.status === "Review").map((x) => x.id).join(",");
@@ -77,7 +80,7 @@ export default class Pickup extends View {
       await exec("sh", ["-c", 'printf \'{"at":%s}\' "$2" > "$1"', "sh", REQUEST, String(at)]).catch(() => null);
       while (Date.now() - at < ASK_MS) {
         await cx.sleep(2000);
-        try { if (JSON.parse(await readTextFile(PICKUP)).loadedAt >= at) break; } catch { /* the next look */ }
+        try { const c = JSON.parse(await readTextFile(PICKUP)); if (c.rule === "my-projects" && c.loadedAt >= at) break; } catch { /* the next look */ }
       }
       this.asking = null; this.prsAt = 0; this.load(cx);
       try { this.unanswered = !(JSON.parse(await readTextFile(PICKUP)).loadedAt >= at); } catch { this.unanswered = true; }

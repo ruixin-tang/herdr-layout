@@ -347,3 +347,14 @@ Outside Herdr:
   Not seen: the tag in "My work" (sessions started before this change still write my tickets
   without the project; it comes with the first sync of a new session), a click on "Pick up" /
   "Review", stg or prod with the real remote shell.
+
+## 16 Dec: "Pick up" only with my own projects
+
+- SaltEdge NL tickets do not belong in "Pick up": I am not on that project. A project ticket is
+  now only listed when I am one of the project's "People" or its "Project lead" on the Projects
+  board (today: Lock down SQL, Remove legacy hubspot-ruby gem). Normal tickets as before.
+- The list file carries `"rule": "my-projects"`; the panel skips a file without it (written by
+  a session that still runs the sync of earlier today), and the next new sync replaces it.
+- Seen: the list written by a new session, 17 tickets (9 normal, 5 Lock down SQL, 3 hubspot
+  gem), 3 to review; and the project tag in "My work" on DIL-1415, DIL-1564, DIL-1563. Not
+  seen: the "Pick up" panel itself after this change (My work was showing; I left it there).

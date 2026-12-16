@@ -16,6 +16,7 @@ const PICKUP = '/Users/ruixintang/.cache/my-work/pickup.json'
 // A ticket of a project has that project in this relation column (its name ends in a space).
 const PROJECT = '\u{1F5FA}\uFE0F Projects board '
 const PROJECTS = 'collection://1b9b71d3-a49c-42a7-ba9f-b91071ca98e0'
+const PICKUP_RULE = 'my-projects'
 // The forest sprite reads the next day's meetings from here.
 const MEETINGS = '/Users/ruixintang/.cache/my-work/meetings.json'
 const MEETINGS_ERROR = '/Users/ruixintang/.cache/my-work/meetings.error.json'
@@ -118,8 +119,11 @@ const namesOf = async ($: EngineInterface, column: string | null): Promise<strin
 // The names of the projects in a relation column ('["https://app.notion.com/p/<id>"]'), asked
 // from the projects board once per session. Null: a normal ticket, of no project.
 const PROJECT_NAMES = new Map<string, string>()
+// And who is on each project (its "People" and "Project lead" columns, as they come).
+const PROJECT_PEOPLE = new Map<string, string>()
+const projectUrls = (column: string | null): string[] => (column ?? '').match(/https:[^"\]]+/g) ?? []
 const projectsOf = async ($: EngineInterface, columns: (string | null)[]): Promise<(string | null)[]> => {
-  const urlsOf = (column: string | null) => (column ?? '').match(/https:[^"\]]+/g) ?? []
+  const urlsOf = projectUrls
   const unknown = [...new Set(columns.flatMap(urlsOf))].filter(url => !PROJECT_NAMES.has(url))
   if (unknown.length > 0) {
     try {
@@ -128,13 +132,14 @@ const projectsOf = async ($: EngineInterface, columns: (string | null)[]): Promi
           data: {
             mode: 'sql',
             data_source_urls: [PROJECTS],
-            query: `SELECT url, "Name" AS name FROM "${PROJECTS}" WHERE url IN (${unknown.map(() => '?').join(', ')})`,
+            query: `SELECT url, "Name" AS name, "People" AS people, "Project lead" AS lead FROM "${PROJECTS}" WHERE url IN (${unknown.map(() => '?').join(', ')})`,
             params: unknown,
           },
         }),
-      ) as { results: { url: string; name: string | null }[] }
+      ) as { results: { url: string; name: string | null; people: string | null; lead: string | null }[] }
       for (const row of answer.results) {
         if (row.name) PROJECT_NAMES.set(row.url, row.name)
+        PROJECT_PEOPLE.set(row.url, `${row.people ?? ''}${row.lead ?? ''}`)
       }
     } catch {
       // No names this round: such a ticket still says it is of a project.
@@ -161,7 +166,8 @@ type Open = {
 }
 
 // The tickets nobody has yet: in Todo without an owner (to pick up), and in Review without a
-// reviewer (to review, not my own). For the Herdr panel "Pick up".
+// reviewer (to review, not my own). For the Herdr panel "Pick up". A ticket of a project only
+// when I am on that project (one of its people, or its lead): the others are not mine to take.
 const loadPickup = async ($: EngineInterface, now: number): Promise<void> => {
   const self = parse(await $.mcp.call(NOTION, 'notion-get-self', {})) as { user: { id: string } }
   const none = (column: string) => `("${column}" IS NULL OR "${column}" IN ('', '[]'))`
@@ -183,6 +189,10 @@ const loadPickup = async ($: EngineInterface, now: number): Promise<void> => {
   const projects = await projectsOf($, answer.results.map(row => row.project))
   const tickets = []
   for (const [i, row] of answer.results.entries()) {
+    const of = projectUrls(row.project)
+    if (of.length > 0 && !of.some(url => (PROJECT_PEOPLE.get(url) ?? '').includes(self.user.id))) {
+      continue
+    }
     tickets.push({
       id: row.id,
       url: row.url,
@@ -195,7 +205,9 @@ const loadPickup = async ($: EngineInterface, now: number): Promise<void> => {
       urgent: /SPOED/.test(row.label ?? ''),
     })
   }
-  await $.fs.write(PICKUP, JSON.stringify({ loadedAt: now, tickets }))
+  // "rule": which tickets are in the list. A session that still runs an older sync writes the
+  // file without it; the panel skips such a file and the next sync here replaces it.
+  await $.fs.write(PICKUP, JSON.stringify({ loadedAt: now, rule: PICKUP_RULE, tickets }))
 }
 
 // Never in the way of my own tickets: the panel keeps its last list when this fails.
@@ -413,7 +425,8 @@ const sync = async ($: EngineInterface): Promise<void> => {
       // My tickets are fresh; the pick-up list has its own age (and may not exist yet).
       let listed = 0
       try {
-        listed = (JSON.parse(await $.fs.read(PICKUP)) as { loadedAt: number }).loadedAt
+        const list = JSON.parse(await $.fs.read(PICKUP)) as { loadedAt: number; rule?: string }
+        listed = list.rule === PICKUP_RULE ? list.loadedAt : 0
       } catch {
         // no list yet
       }
