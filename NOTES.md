@@ -325,3 +325,25 @@ Outside Herdr:
 - Tried with a stand-in for the remote shell only (login line, a prompt, a fake bin/rails): the
   command was typed once, typing and leaving worked. Not tried on production: I do not run
   anything there. If the remote prompt does not end in "$ " or "# ", nothing is typed.
+
+## 16 Dec: stg into the console too; the "Pick up" panel; project tags
+
+- "stg" now also runs `console.exp` (types `bin/rails c` at the first remote prompt), like "prod".
+- New panel "Pick up" (`mods/pickup`), third button beside "To-do" and "My work": the Diligence
+  tickets nobody has yet. "To review": in Review without a reviewer, not my own, with its PR
+  and the size of the diff (XS to 50 lines added plus removed, S to 200, M to 500, L to 1000,
+  XL above; +lines, −lines, files). "To pick up": in Todo without an owner. "Blocked": the same
+  with the label Blocked, folded. Two clicks start a session in the Home Repo; taking the
+  ticket (owner, reviewer, the review request) stays a yes of mine in that session.
+- The list comes from the `my-tickets` sync (`~/.cache/my-work/pickup.json`, every 10 minutes,
+  and on Refresh); the PR sizes from GitHub in one GraphQL request, every 10 minutes.
+- A ticket of a project shows the project's name as a coloured tag (one colour per project),
+  in "Pick up" and in "My work"; a normal ticket has no tag (and says "Normal ticket" in
+  "Pick up"). The project is the ticket's "Projects board" relation.
+- Herdr docks a new mod by itself the first time it sees the folder: it wrote a second copy of
+  the panel into `layouts/over9k.json`. Removed; `mod.json` now says `"place": "none"`.
+- Seen: the panel with 6 to review (sizes from XL +1382 −164 to S +47 −9) and 17 to pick up,
+  the tags; the sync writing the list from a new session (owners and project names filled).
+  Not seen: the tag in "My work" (sessions started before this change still write my tickets
+  without the project; it comes with the first sync of a new session), a click on "Pick up" /
+  "Review", stg or prod with the real remote shell.

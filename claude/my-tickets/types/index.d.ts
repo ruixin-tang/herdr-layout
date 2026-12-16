@@ -8,6 +8,8 @@ export type Ticket = {
   role: Role
   owner?: string | null
   reviewer?: string | null
+  // The project the ticket belongs to; null for a normal ticket.
+  project?: string | null
 }
 
 export type PrKind = 'mine' | 'review'

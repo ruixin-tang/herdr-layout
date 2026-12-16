@@ -13,9 +13,13 @@ const ROLE = { owner: "Owner", reviewer: "Reviewer", pairbuddy: "Pairbuddy" };
 // "merging": in the merge queue. "production": merged, not on production yet (once it is live it leaves the list).
 const SECTIONS = [["action", "Requires my action"], ["waiting", "Waiting for others"], ["merging", "Merging"], ["production", "Waiting for production"], ["team", "Asked of the whole team"]];
 const PR_FIELDS = "--json=number,title,url,isDraft,state,repository";
-// Where a picked-up ticket starts: the repo of its PR, else the platform.
+// Where a picked-up ticket or review starts: the Home Repo, whatever repo it is in. From there the
+// agent reaches every repo (repos/<name>), the shared skills and my rules.
+const HOME_REPO = `${home()}/home`;
+// The checkouts whose worktrees a branch link opens: the old checkouts beside the Home Repo, then
+// the Home Repo's clones (with their worktrees in .worktrees/), which win for a branch in both.
 const REPOS = ["floryn", "ais"];
-// A ticket without a PR starts in the platform; a PR in a repo I have no checkout of starts nowhere.
+const CHECKOUTS = [...REPOS.map((r) => `$HOME/${r}`), ...REPOS.map((r) => `$HOME/home/repos/${r}`)];
 // My open PRs with their CI state, and my PRs merged in the last days, in one call.
 // For the open ones also the branch, and each review thread's state and last comment (whose turn it is).
 const GQL = `query($open:String!,$merged:String!,$reviewed:String!){
@@ -24,8 +28,8 @@ const GQL = `query($open:String!,$merged:String!,$reviewed:String!){
   open:search(query:$open,type:ISSUE,first:50){nodes{... on PullRequest{url headRefName reviewDecision mergeQueueEntry{state} commits(last:1){nodes{commit{statusCheckRollup{state}}}}
     reviewThreads(first:60){nodes{isResolved comments(last:1){nodes{url author{login}}}}}}}}
   merged:search(query:$merged,type:ISSUE,first:20){nodes{... on PullRequest{url number title headRefName bodyText repository{name owner{login}} mergeCommit{oid} labels(first:10){nodes{name}}}}}}`;
-// Every worktree of both repos, as "path<tab>branch" lines.
-const TREES = REPOS.map((r) => `git -C "$HOME/${r}" worktree list --porcelain 2>/dev/null | awk '/^worktree /{p=$2} /^branch /{sub("refs/heads/","",$2); print p "\t" $2}'`).join("; ");
+// Every worktree of those checkouts, as "path<tab>branch" lines.
+const TREES = CHECKOUTS.map((c) => `git -C "${c}" worktree list --porcelain 2>/dev/null | awk '/^worktree /{p=$2} /^branch /{sub("refs/heads/","",$2); print p "\t" $2}'`).join("; ");
 const SHIPPED_DAYS = 3;
 // A PR in the merge queue: I clicked Merge, GitHub tests it once more with the PRs before it and
 // merges it by itself. Nothing for me to do, unless it cannot merge.
@@ -42,8 +46,12 @@ function recapIn(text) {
     .replace(/^\S? ?recap: /, "").replace(/\s*\(disable recaps in \/config\)[\s\S]*$/, "").slice(0, 600);
 }
 const stored = (key) => { try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; } };
-const repoOf = (item) => REPOS.find((r) => (item.pr?.id ?? item.id).startsWith(`${r}#`)) ?? (item.ticket ? REPOS[0] : null);
+// The repo of a row's PR ("floryn#123" → "floryn"); null for a ticket without one.
+const repoOf = (item) => (item.pr?.id ?? item.id).match(/^([\w.-]+)#\d+$/)?.[1] ?? null;
 const clock = (at) => new Date(at).toTimeString().slice(0, 5);
+// A project keeps its colour: the same name, the same one of these (the same as in mods/pickup).
+const TINTS = ["ansi4", "ansi5", "ansi6", "ansi3", "ansi2"];
+const tintOf = (name) => TINTS[[...name].reduce((sum, c) => sum + c.charCodeAt(0), 0) % TINTS.length];
 const prId = (pr) => `${pr.repository.name}#${pr.number}`;
 
 // Whose move it is. The owner works until Review, the reviewer works in Review,
@@ -132,14 +140,14 @@ export default class MyWork extends View {
     const done = (x) => (x.goneAt || x.status === "Review") && this.ticketPrs[x.id]?.note === "merged" ? !landing(x) : Boolean(x.goneAt);
     const ticketRows = [...this.tickets, ...this.past].filter((x) => !done(x)).map((x) => {
       const pr = this.ticketPrs[x.id] ?? null;
-      if (landing(x) && (x.goneAt || x.status === "Review")) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "production", meta: `${ROLE[x.role] ? `${ROLE[x.role]} · ` : ""}${x.goneAt ? "Done" : x.status} · PR: merged · not on production yet`, people: people(x), pr, ticket: true, role: x.role };
-      if (pr && reviews.some((p) => p.url === pr.url && p.side === "action")) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "action", meta: `${ROLE[x.role]} · review requested`, people: people(x), pr, ticket: true, role: "reviewer" };
+      if (landing(x) && (x.goneAt || x.status === "Review")) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "production", meta: `${ROLE[x.role] ? `${ROLE[x.role]} · ` : ""}${x.goneAt ? "Done" : x.status} · PR: merged · not on production yet`, people: people(x), pr, ticket: true, project: x.project, role: x.role };
+      if (pr && reviews.some((p) => p.url === pr.url && p.side === "action")) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "action", meta: `${ROLE[x.role]} · review requested`, people: people(x), pr, ticket: true, project: x.project, role: "reviewer" };
       // My ticket with an open PR of mine: GitHub says whose move it is, not the ticket's status
       // (DIL-1271 stood in Doing while its PR was waiting for the reviewer).
       // A ticket I review, not asked (again) on GitHub: my review is in, so it waits for the author.
-      if (x.role === "reviewer" && pr && this.reviewed.includes(pr.url)) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: this.reviewedQueue?.[pr.url] ? "merging" : "waiting", meta: `${ROLE[x.role]} · ${x.status} · PR: ${this.reviewedQueue?.[pr.url] ? (QUEUE[this.reviewedQueue[pr.url]] ?? "In merge queue").toLowerCase() : "my review is in"}`, people: people(x), pr, ticket: true, role: x.role };
+      if (x.role === "reviewer" && pr && this.reviewed.includes(pr.url)) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: this.reviewedQueue?.[pr.url] ? "merging" : "waiting", meta: `${ROLE[x.role]} · ${x.status} · PR: ${this.reviewedQueue?.[pr.url] ? (QUEUE[this.reviewedQueue[pr.url]] ?? "In merge queue").toLowerCase() : "my review is in"}`, people: people(x), pr, ticket: true, project: x.project, role: x.role };
       const own = x.role === "owner" && pr ? this.prs.find((p) => p.url === pr.url && p.role !== "reviewer" && !p.merged) : null;
-      return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, ...(pr ? [String(pr.number)] : [])], url: x.url, title: x.title, side: own ? own.side : ticketSide(x), meta: `${ROLE[x.role]} · ${x.status}${own ? ` · PR: ${own.meta.toLowerCase()}` : ""}`, people: people(x), pr, ticket: true, role: x.role };
+      return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, ...(pr ? [String(pr.number)] : [])], url: x.url, title: x.title, side: own ? own.side : ticketSide(x), meta: `${ROLE[x.role]} · ${x.status}${own ? ` · PR: ${own.meta.toLowerCase()}` : ""}`, people: people(x), pr, ticket: true, project: x.project, role: x.role };
     });
     return [...ticketRows, ...reviews.filter((p) => !ticketRows.some((x) => x.pr?.url === p.url)), ...this.prs.filter((p) => p.steps)];
   }
@@ -397,13 +405,13 @@ export default class MyWork extends View {
     }
     this.armed = null;
     const repo = repoOf(item);
-    const space = spaces().find((s) => s.name === repo) ?? spaces().find((s) => s.name === REPOS[0]) ?? spaces().find((s) => s.active);
-    const ticket = `Notion ticket ${item.id}: "${item.title}" (${item.url})`;
+    const space = spaces().find((s) => s.folder === HOME_REPO && !s.machine) ?? spaces().find((s) => s.active);
+    const ticket = `Notion ticket ${item.id}: "${item.title}" (${item.url})${repo ? `, with its PR in ${repo}` : ""}`;
     const task = !item.ticket ? `Review PR ${item.url} ("${item.title}"), where my review is requested. Read the diff with gh. Do not switch branches or change code; give me your findings.`
       : item.role !== "reviewer" ? `Pick up ${ticket}. Read the ticket first, then tell me your plan before changing any code.`
       : item.pr ? `I am the reviewer of ${ticket}. Review its PR ${item.pr.url}: read the ticket first, then the diff with gh. Do not switch branches or change code; give me your findings.`
       : `I am the reviewer of ${ticket}. Read the ticket, find its PR and review it. Do not switch branches or change code; give me your findings.`;
-    run("tab.new", { name: `${item.id} ${item.title}`.slice(0, 60), space: space?.id, folder: `${home()}/${repo}`, argv: ["claude"], task });
+    run("tab.new", { name: `${item.id} ${item.title}`.slice(0, 60), space: space?.id, folder: HOME_REPO, argv: ["claude"], task });
     cx.notify();
   }
 
@@ -417,14 +425,14 @@ export default class MyWork extends View {
     // Only a ticket or a PR to review is picked up; my own PRs are not. Nor what waits for
     // production: that is only there for the record (its session, when it still has one, stays).
     const record = item.side === "production";
-    const pickable = (item.ticket || item.role === "reviewer") && repoOf(item) && !agent && !record;
+    const pickable = (item.ticket || item.role === "reviewer") && !agent && !record;
     const prUrl = item.pr?.url ?? (item.ticket ? null : item.url);
     const ci = CI[this.ci[prUrl]], pull = this.pull[prUrl], tree = pull?.branch ? this.trees[pull.branch] : null, live = this.shipped[prUrl];
     const trail = Boolean(item.pr || ci || pull?.branch), isNew = item.side === "action" && this.fresh.includes(item.url);
     // Its agent, or the way to start one.
     const hand = agent
       ? this.link(`agent-${item.url}`, `→ ${agent.title.replace(/^[^A-Za-z0-9]+/, "")}`, t[agent.status] ?? t.muted, t, () => { run("pane.focus", { pane: agent.pane }); })
-      : pickable ? this.link(`pick-${item.url}`, this.armed === item.id ? `Click again: ${item.role === "reviewer" ? "review" : "pick up"} in ${repoOf(item)}` : item.role === "reviewer" ? "Review" : "Pick up", this.armed === item.id ? t.blocked : t.muted, t, (_e, cx) => this.pickUp(item, cx))
+      : pickable ? this.link(`pick-${item.url}`, this.armed === item.id ? `Click again: ${item.role === "reviewer" ? "review" : "pick up"} in home` : item.role === "reviewer" ? "Review" : "Pick up", this.armed === item.id ? t.blocked : t.muted, t, (_e, cx) => this.pickUp(item, cx))
       : div();
     return v_flex().flex_none().px(8).py(5).gap(2).rounded(8).hover((s) => s.bg(t.hover))
       .child(h_flex().gap(8).items_center()
@@ -432,6 +440,9 @@ export default class MyWork extends View {
         .child(image(`mods/my-work/fox-${item.side}.svg`).size(26).flex_none())
         .when(isNew, (el) => el.child(div().id(`new-${item.url}`).px(5).rounded(4).flex_none().cursor_pointer().bg(t.accent).text_color(t.accent_foreground).text_size(10).font_semibold()
           .tooltip("New since your last look. Click: seen").on_click((_e, cx) => { this.saw(item.url); cx.notify(); }).child("new")))
+        // A ticket of a project: that project's name, in its own colour (as in "Pick up"). A normal ticket: nothing.
+        .when(Boolean(item.project), (el) => el.child(div().id(`project-${item.url}`).px(5).rounded(4).flex_none().max_w(96).truncate().text_size(10).font_semibold()
+          .border_1().border_color(t[tintOf(item.project)]).text_color(t[tintOf(item.project)]).tooltip(`Project: ${item.project}`).child(item.project)))
         .child(div().id(`open-${item.url}`).flex_1().min_w(0).truncate().cursor_pointer().child(item.title)
           // A PR: open it. A ticket: to its agent, or pick it up.
           .on_click((_e, cx) => { this.saw(item.url); if (!item.ticket || (record && !agent)) exec("open", [item.url]); else if (agent) run("pane.focus", { pane: agent.pane }); else this.pickUp(item, cx); })))

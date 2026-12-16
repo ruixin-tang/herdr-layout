@@ -11,6 +11,11 @@ const OPEN_STATUSES = ['Doing', 'Review', 'Todo', 'Inbox']
 const REFRESH_MS = 10 * 60 * 1000
 // The Herdr panel (~/.config/herdr-app/mods/my-work) reads the tickets from here.
 const CACHE = '/Users/ruixintang/.cache/my-work/tickets.json'
+// And the tickets nobody has yet (the Herdr panel "Pick up", mods/pickup) from here.
+const PICKUP = '/Users/ruixintang/.cache/my-work/pickup.json'
+// A ticket of a project has that project in this relation column (its name ends in a space).
+const PROJECT = '\u{1F5FA}\uFE0F Projects board '
+const PROJECTS = 'collection://1b9b71d3-a49c-42a7-ba9f-b91071ca98e0'
 // The forest sprite reads the next day's meetings from here.
 const MEETINGS = '/Users/ruixintang/.cache/my-work/meetings.json'
 const MEETINGS_ERROR = '/Users/ruixintang/.cache/my-work/meetings.error.json'
@@ -59,6 +64,7 @@ type Row = {
   is_pairbuddy: number | null
   owner: string | null
   reviewer: string | null
+  project: string | null
 }
 
 type GhPr = {
@@ -109,6 +115,98 @@ const namesOf = async ($: EngineInterface, column: string | null): Promise<strin
   return names.length ? names.join(', ') : null
 }
 
+// The names of the projects in a relation column ('["https://app.notion.com/p/<id>"]'), asked
+// from the projects board once per session. Null: a normal ticket, of no project.
+const PROJECT_NAMES = new Map<string, string>()
+const projectsOf = async ($: EngineInterface, columns: (string | null)[]): Promise<(string | null)[]> => {
+  const urlsOf = (column: string | null) => (column ?? '').match(/https:[^"\]]+/g) ?? []
+  const unknown = [...new Set(columns.flatMap(urlsOf))].filter(url => !PROJECT_NAMES.has(url))
+  if (unknown.length > 0) {
+    try {
+      const answer = parse(
+        await $.mcp.call(NOTION, 'notion-query-data-sources', {
+          data: {
+            mode: 'sql',
+            data_source_urls: [PROJECTS],
+            query: `SELECT url, "Name" AS name FROM "${PROJECTS}" WHERE url IN (${unknown.map(() => '?').join(', ')})`,
+            params: unknown,
+          },
+        }),
+      ) as { results: { url: string; name: string | null }[] }
+      for (const row of answer.results) {
+        if (row.name) PROJECT_NAMES.set(row.url, row.name)
+      }
+    } catch {
+      // No names this round: such a ticket still says it is of a project.
+    }
+  }
+
+  return columns.map(column => {
+    const urls = urlsOf(column)
+
+    return urls.length ? urls.map(url => PROJECT_NAMES.get(url) ?? 'a project').join(', ') : null
+  })
+}
+
+type Open = {
+  url: string
+  id: number
+  title: string | null
+  status: string
+  type: string | null
+  owner: string | null
+  project: string | null
+  label: string | null
+  tags: string | null
+}
+
+// The tickets nobody has yet: in Todo without an owner (to pick up), and in Review without a
+// reviewer (to review, not my own). For the Herdr panel "Pick up".
+const loadPickup = async ($: EngineInterface, now: number): Promise<void> => {
+  const self = parse(await $.mcp.call(NOTION, 'notion-get-self', {})) as { user: { id: string } }
+  const none = (column: string) => `("${column}" IS NULL OR "${column}" IN ('', '[]'))`
+  const answer = parse(
+    await $.mcp.call(NOTION, 'notion-query-data-sources', {
+      data: {
+        mode: 'sql',
+        data_source_urls: [TICKETS],
+        query: `SELECT url, "userDefined:ID" AS id, "Task summary" AS title, "Status" AS status, "Type" AS type,
+            "Owner" AS owner, "${PROJECT}" AS project, "Label" AS label, "Tags" AS tags
+          FROM "${TICKETS}"
+          WHERE ("Status" = 'Todo' AND ${none('Owner')})
+            OR ("Status" = 'Review' AND ${none('Reviewer')} AND ("Owner" IS NULL OR "Owner" NOT LIKE ?))
+          ORDER BY "userDefined:ID" DESC LIMIT 100`,
+        params: [`%${self.user.id}%`],
+      },
+    }),
+  ) as { results: Open[] }
+  const projects = await projectsOf($, answer.results.map(row => row.project))
+  const tickets = []
+  for (const [i, row] of answer.results.entries()) {
+    tickets.push({
+      id: row.id,
+      url: row.url,
+      title: row.title ?? '(untitled)',
+      status: row.status,
+      type: row.type,
+      owner: await namesOf($, row.owner),
+      project: projects[i],
+      blocked: /"Blocked"/.test(row.label ?? '') || /"(blocked|blocker)"/.test(row.tags ?? ''),
+      urgent: /SPOED/.test(row.label ?? ''),
+    })
+  }
+  await $.fs.write(PICKUP, JSON.stringify({ loadedAt: now, tickets }))
+}
+
+// Never in the way of my own tickets: the panel keeps its last list when this fails.
+const pickup = async ($: EngineInterface, now: number): Promise<void> => {
+  try {
+    await loadPickup($, now)
+  } catch {
+    // the next round
+  }
+}
+
 const loadTickets = async ($: EngineInterface): Promise<Ticket[]> => {
   const self = parse(await $.mcp.call(NOTION, 'notion-get-self', {})) as {
     user: { id: string }
@@ -116,7 +214,7 @@ const loadTickets = async ($: EngineInterface): Promise<Ticket[]> => {
   const me = `%${self.user.id}%`
   const statuses = OPEN_STATUSES.map(() => '?').join(', ')
   const query = `SELECT url, "userDefined:ID" AS id, "Task summary" AS title, "Status" AS status,
-      "Owner" AS owner, "Reviewer" AS reviewer,
+      "Owner" AS owner, "Reviewer" AS reviewer, "${PROJECT}" AS project,
       "Owner" LIKE ? AS is_owner, "Reviewer" LIKE ? AS is_reviewer, "Pairbuddy" LIKE ? AS is_pairbuddy
     FROM "${TICKETS}"
     WHERE "Status" IN (${statuses})
@@ -133,8 +231,9 @@ const loadTickets = async ($: EngineInterface): Promise<Ticket[]> => {
     }),
   ) as { results: Row[] }
 
+  const projects = await projectsOf($, answer.results.map(row => row.project))
   const tickets: Ticket[] = []
-  for (const row of answer.results) {
+  for (const [i, row] of answer.results.entries()) {
     tickets.push({
       id: row.id,
       url: row.url,
@@ -143,6 +242,7 @@ const loadTickets = async ($: EngineInterface): Promise<Ticket[]> => {
       role: roleOf(row),
       owner: await namesOf($, row.owner),
       reviewer: await namesOf($, row.reviewer),
+      project: projects[i],
     })
   }
 
@@ -310,6 +410,17 @@ const sync = async ($: EngineInterface): Promise<void> => {
   try {
     const cached = JSON.parse(await $.fs.read(CACHE)) as { loadedAt: number }
     if (now - cached.loadedAt < REFRESH_MS - 60_000) {
+      // My tickets are fresh; the pick-up list has its own age (and may not exist yet).
+      let listed = 0
+      try {
+        listed = (JSON.parse(await $.fs.read(PICKUP)) as { loadedAt: number }).loadedAt
+      } catch {
+        // no list yet
+      }
+      if (now - listed >= REFRESH_MS - 60_000) {
+        await pickup($, now)
+      }
+
       return
     }
   } catch {
@@ -320,6 +431,7 @@ const sync = async ($: EngineInterface): Promise<void> => {
   } catch {
     // the panel keeps showing the last cache
   }
+  await pickup($, now)
   try {
     await $.fs.write(MEETINGS, JSON.stringify({ loadedAt: now, ...(await loadMeetings($, now)) }))
     await $.fs.write(MEETINGS_ERROR, JSON.stringify({ at: 0, error: null }))
@@ -348,6 +460,7 @@ const asked = async ($: EngineInterface): Promise<void> => {
     }
     await $.fs.write(CLAIM, JSON.stringify({ at }))
     await writeCache($, await loadTickets($), await $.clock.now())
+    await pickup($, await $.clock.now())
   } catch {
     // no click yet, or Notion refused: the panel says nobody answered
   }
@@ -360,6 +473,7 @@ const refresh = async ($: EngineInterface): Promise<void> => {
   if (tickets.status === 'fulfilled') {
     await writeCache($, tickets.value, loadedAt)
   }
+  void pickup($, loadedAt)
   await update($, board, now => ({
     tickets: tickets.status === 'fulfilled' ? tickets.value : now.tickets,
     prs: prs.status === 'fulfilled' ? prs.value : now.prs,

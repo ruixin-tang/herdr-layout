@@ -130,7 +130,6 @@
             {
               "id": "main-col",
               "type": "column",
-              "gap": 8,
               "children": [
                 {
                   "id": "crew",
@@ -171,7 +170,8 @@
                     }
                   }
                 }
-              ]
+              ],
+              "gap": 8
             },
             {
               "id": "panel",
@@ -207,6 +207,13 @@
                       "type": "block",
                       "content": {
                         "mod": "my-work"
+                      }
+                    },
+                    {
+                      "id": "pickup",
+                      "type": "block",
+                      "content": {
+                        "mod": "pickup"
                       }
                     }
                   ],
@@ -291,7 +298,7 @@
     14,
     12
   ],
-  "terminal_opacity": 0.92,
+  "terminal_opacity": 0.9200000166893005,
   "divider": {
     "width": 1,
     "color": "border"
