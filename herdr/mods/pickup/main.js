@@ -126,10 +126,11 @@ export default class Pickup extends View {
     const hand = agent
       ? this.link(`agent-${x.id}`, `→ ${agent.title.replace(/^[^A-Za-z0-9]+/, "")}`.slice(0, 28), t[agent.status] ?? t.muted, t, () => { run("pane.focus", { pane: agent.pane }); })
       : this.link(`pick-${x.id}`, armed ? `Click again: ${review ? "review" : "pick up"}` : review ? "Review" : "Pick up", armed ? t.blocked : t.muted, t, (_e, cx) => this.pickUp(x, cx));
-    return v_flex().flex_none().px(8).py(5).gap(2).rounded(8).hover((s) => s.bg(t.hover))
-      .child(h_flex().gap(6).items_center()
+    // A ticket is a card with its own border; its title is shown whole, over as many lines as it needs.
+    return v_flex().flex_none().mt(4).px(8).py(6).gap(2).rounded(8).border_1().border_color(t.border).hover((s) => s.bg(t.hover))
+      .child(h_flex().gap(6).items_start()
         .when(Boolean(x.urgent), (el) => el.child(div().px(5).rounded(4).flex_none().text_size(10).font_semibold().bg(t.ansi1).text_color(t.accent_foreground).child("SPOED")))
-        .child(div().id(`open-${x.id}`).flex_1().min_w(0).truncate().cursor_pointer().child(x.title).on_click(() => { exec("open", [x.url]); })))
+        .child(div().id(`open-${x.id}`).flex_1().min_w(0).whitespace_normal().cursor_pointer().child(x.title).on_click(() => { exec("open", [x.url]); })))
       .child(h_flex().gap(2).items_center().text_size(11).text_color(t.dim)
         .child(this.link(`id-${x.id}`, `DIL-${x.id}`, t.dim, t, () => { exec("open", [x.url]); }))
         .child(div().flex_1().min_w(0).truncate().child(`· ${[x.type, review && x.owner ? `Owner: ${x.owner}` : null].filter(Boolean).join(" · ")}`))

@@ -52,6 +52,11 @@ const clock = (at) => new Date(at).toTimeString().slice(0, 5);
 // A project keeps its colour: the same name, the same one of these (the same as in mods/pickup).
 const TINTS = ["ansi4", "ansi5", "ansi6", "ansi3", "ansi2"];
 const tintOf = (name) => TINTS[[...name].reduce((sum, c) => sum + c.charCodeAt(0), 0) % TINTS.length];
+// [[project, its rows], ..., [null, the rows of no project]]: the projects by name, the rows as they came.
+const groups = (rows) => {
+  const names = [...new Set(rows.map((x) => x.project).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  return [...names, null].map((name) => [name, rows.filter((x) => (x.project ?? null) === name)]).filter(([, of]) => of.length);
+};
 const prId = (pr) => `${pr.repository.name}#${pr.number}`;
 
 // Whose move it is. The owner works until Review, the reviewer works in Review,
@@ -434,16 +439,14 @@ export default class MyWork extends View {
       ? this.link(`agent-${item.url}`, `→ ${agent.title.replace(/^[^A-Za-z0-9]+/, "")}`, t[agent.status] ?? t.muted, t, () => { run("pane.focus", { pane: agent.pane }); })
       : pickable ? this.link(`pick-${item.url}`, this.armed === item.id ? `Click again: ${item.role === "reviewer" ? "review" : "pick up"} in home` : item.role === "reviewer" ? "Review" : "Pick up", this.armed === item.id ? t.blocked : t.muted, t, (_e, cx) => this.pickUp(item, cx))
       : div();
-    return v_flex().flex_none().px(8).py(5).gap(2).rounded(8).hover((s) => s.bg(t.hover))
-      .child(h_flex().gap(8).items_center()
+    // A row is a card with its own border; its title is shown whole, over as many lines as it needs.
+    return v_flex().flex_none().mt(4).px(8).py(6).gap(2).rounded(8).border_1().border_color(t.border).hover((s) => s.bg(t.hover))
+      .child(h_flex().gap(8).items_start()
         // Whose turn, as a fox's head (tools/fox.py): awake with a "!" (mine), asleep (someone else's), three of them (the team), a star (shipped).
         .child(image(`mods/my-work/fox-${item.side}.svg`).size(26).flex_none())
         .when(isNew, (el) => el.child(div().id(`new-${item.url}`).px(5).rounded(4).flex_none().cursor_pointer().bg(t.accent).text_color(t.accent_foreground).text_size(10).font_semibold()
           .tooltip("New since your last look. Click: seen").on_click((_e, cx) => { this.saw(item.url); cx.notify(); }).child("new")))
-        // A ticket of a project: that project's name, in its own colour (as in "Pick up"). A normal ticket: nothing.
-        .when(Boolean(item.project), (el) => el.child(div().id(`project-${item.url}`).px(5).rounded(4).flex_none().max_w(96).truncate().text_size(10).font_semibold()
-          .border_1().border_color(t[tintOf(item.project)]).text_color(t[tintOf(item.project)]).tooltip(`Project: ${item.project}`).child(item.project)))
-        .child(div().id(`open-${item.url}`).flex_1().min_w(0).truncate().cursor_pointer().child(item.title)
+        .child(div().id(`open-${item.url}`).flex_1().min_w(0).whitespace_normal().cursor_pointer().child(item.title)
           // A PR: open it. A ticket: to its agent, or pick it up.
           .on_click((_e, cx) => { this.saw(item.url); if (!item.ticket || (record && !agent)) exec("open", [item.url]); else if (agent) run("pane.focus", { pane: agent.pane }); else this.pickUp(item, cx); })))
       .child(h_flex().pl(30).gap(2).items_center().text_size(11).text_color(t.dim)
@@ -479,7 +482,18 @@ export default class MyWork extends View {
           .on_click((_e, cx) => { this.folded[side] = open; cx.notify(); })
           .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none())
           .child(div().text_color(side === "action" ? t.foreground : t.dim).child(`${n + 1}. ${heading}`)).child(div().text_color(t.muted).child(String(mine.length))),
-        ...(open ? mine.map((item) => this.row(item, list, t)) : []),
+        // Inside a section the tickets of one project stand together under that project's name
+        // (its colour), the others after them under "Normal tickets" (as in "Pick up"). A
+        // section without any project ticket, and the PRs, have no such lines.
+        ...(open ? groups(mine).flatMap(([project, of], _i, all) => [
+          ...(all.length > 1 || project ? [h_flex().flex_none().mt(4).px(8).gap(6).items_center().text_size(10.5)
+            .child(div().px(5).rounded(4).flex_none().max_w(220).truncate().font_semibold().map((el) => (project
+              ? el.border_1().border_color(t[tintOf(project)]).text_color(t[tintOf(project)]).child(project)
+              : el.text_color(t.muted).child("Normal tickets"))))
+            .child(div().text_color(t.dim).child(String(of.length)))
+            .child(div().flex_1().h(1).bg(t.border))] : []),
+          ...of.map((item) => this.row(item, list, t)),
+        ]) : []),
       ];
     });
   }

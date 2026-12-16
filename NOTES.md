@@ -366,3 +366,11 @@ Outside Herdr:
   per row is gone there (the heading says it). "My work" keeps its tag per row, ungrouped.
 - Seen: "To review" with Lock down SQL (1) and Normal tickets (2); "To pick up" with Lock down
   SQL (4), then Remove legacy hubspot-ruby gem (3).
+
+## 16 Dec: cards, whole titles, My work grouped by project
+
+- "My work" groups by project inside each section, like "Pick up": the project's name in its
+  colour with a count, then "Normal tickets". A section with no project ticket (and the PRs
+  tab) has no such line. The tag per row is gone.
+- In both panels a ticket is a card with a border, and its title is shown whole (it wraps).
+- Seen in both panels: the borders, two-line titles, the group lines.
