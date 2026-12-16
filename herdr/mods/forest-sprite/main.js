@@ -382,6 +382,10 @@ export default class ForestSprite extends View {
   render() {
     this.trainer.watch();
     const t = theme(), m = this.mood(), right = placement()?.edge === "right";
+    // On the laptop (shared "compact") the fox is a good half of its size, and what it says is
+    // one short line: it floats over the session list, and there every row counts.
+    const small = Boolean(shared("compact")), S = small ? 32 : 56, U = S / 64;
+    const say = small && m.say ? m.say.replace(/ Clicked \d+ times today\.$/, "") : m.say;
     // What it says has to fit in the sidebar it floats over, whatever width that has now.
     const find = (n, id) => n && (n.id === id ? n : (n.children ?? []).map((c) => find(c, id)).find(Boolean));
     const room = Math.max(120, (find(layout(), "sidebar")?.size?.px ?? 268) - 36);
@@ -390,18 +394,18 @@ export default class ForestSprite extends View {
       : div().h(16).min_w(16).px(4).flex().items_center().justify_center().rounded(8).text_size(10).font_semibold()
         .bg(t[m.color]).text_color(t.accent_foreground).child(m.bubble)
         .when(m.art === "alert", (el) => el.loop("opacity", { from: 0.45, to: 1, period: 900 }));
-    return v_flex().id("forest-sprite").p(4).gap(1).items_center().tooltip(m.tip)
+    return v_flex().id("forest-sprite").p(small ? 2 : 4).gap(1).items_center().tooltip(m.tip)
       .when(Boolean(m.go), (el) => el.cursor_pointer())
       .on_mouse_down_out(() => { this.trainer.press(); })
       .on_click((_e, cx) => { this.trainer.press(); if (m.go) { m.go(); cx.notify(); } })
-      .when(Boolean(m.say), (el) => el.child(div().max_w(Math.min(m.wide ? 236 : 180, room)).px(6).py(2).rounded(6).bg(t.raised).text_size(11).text_color(t.foreground).map((el) => (m.wide ? el.whitespace_normal() : el.truncate())).child(m.say)))
-      .child(h_flex().min_w(56).map((el) => (right ? el.justify_start() : el.justify_end())).child(bubble))
+      .when(Boolean(say), (el) => el.child(div().max_w(Math.min(m.wide ? 236 : 180, room)).px(6).py(small ? 1 : 2).rounded(6).bg(t.raised).text_size(small ? 10 : 11).text_color(t.foreground).map((el) => (m.wide && !small ? el.whitespace_normal() : el.truncate())).child(say)))
+      .child(h_flex().min_w(S).map((el) => (right ? el.justify_start() : el.justify_end())).child(bubble))
       // The fox: its tail wags under the body (faster when happy or startled, not asleep), and
       // with its eyes open it blinks. A lid in the fur's colour comes down over each eye from far
       // above, inside a small window on the forehead, so it only shows in the last moment.
-      .child(div().relative().flex_none().w(56).h(56).when(m.bob > 0, (el) => el.loop("top", { from: 0, to: -4, period: m.bob }))
-        .when(m.art !== "sleep", (el) => el.child(image(`${ART}/fox-tail.svg`).absolute().top(0).w(56).h(56).loop("left", { from: -1.5, to: 2, period: m.art === "idle" ? 1300 : m.art === "busy" ? 900 : 450 })))
-        .child(image(`${ART}/fox-${m.art}.svg`).absolute().left(0).top(0).w(56).h(56))
+      .child(div().relative().flex_none().w(S).h(S).when(m.bob > 0, (el) => el.loop("top", { from: 0, to: -4, period: m.bob }))
+        .when(m.art !== "sleep", (el) => el.child(image(`${ART}/fox-tail.svg`).absolute().top(0).w(S).h(S).loop("left", { from: -1.5, to: 2, period: m.art === "idle" ? 1300 : m.art === "busy" ? 900 : 450 })))
+        .child(image(`${ART}/fox-${m.art}.svg`).absolute().left(0).top(0).w(S).h(S))
         .when(m.art === "idle" || m.art === "busy", (el) => el.children(EYES.map((x, i) => div().id(`fox-lid-${i}`).absolute().left(x * U).top(19 * U).w(8 * U).h(14 * U).overflow_hidden()
           .child(div().absolute().left(0).w(8 * U).h(8 * U).rounded(2).bg("#f08a3c").loop("top", { from: -130 * U, to: 6 * U, period: 2600 }))))));
   }
