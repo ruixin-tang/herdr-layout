@@ -401,4 +401,5 @@ Outside Herdr:
   me to run there; pasting and running stays mine.
 - Seen: from another space it showed the open "staging Platform" tab and made no second one.
   Not tried: the case with no tab open (it starts a real remote shell), and production.
-- Not done yet: the rule in `~/.claude/CLAUDE.md` that tells agents to use it (waiting for a yes).
+- The rule that tells agents to use it is in `~/.claude/CLAUDE.md` ("When I have to run a script in a
+  remote console"): copy the script with `pbcopy`, jump, say what it does; never paste or run it.
