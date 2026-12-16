@@ -316,3 +316,12 @@ Outside Herdr:
   (no "Clicked N times today").
 - Seen: with a shortcut tip it is about 80 high instead of 130. Not seen: the large screen after
   this change (the size there is the same code path with 56).
+
+## 16 Dec: prod goes on into the Rails console
+
+- The "prod" link in the sidebar (Platform and AIS) now runs `mods/dev-servers/console.exp`: the
+  repo's own `bin/aws/remote-shell production`, with `bin/rails c` typed at the first prompt of
+  the remote shell. The AWS login ("Press Enter", the browser) stays by hand. "stg" is as it was.
+- Tried with a stand-in for the remote shell only (login line, a prompt, a fake bin/rails): the
+  command was typed once, typing and leaving worked. Not tried on production: I do not run
+  anything there. If the remote prompt does not end in "$ " or "# ", nothing is typed.

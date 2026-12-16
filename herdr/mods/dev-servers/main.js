@@ -1,13 +1,13 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, theme, home, run, spaces, agents, checking, shared, setShared, nextCommand } from "herdr";
+import { exec, theme, home, run, spaces, agents, checking, shared, setShared, nextCommand, appHome } from "herdr";
 
 // The local dev stacks, in the sidebar: one row per repo with one light (its
 // Rails port answers; `mise start` brings the rest), and its `mise start` kept in a Herdr terminal without a tab (named, so it is
 // found again). The name opens that terminal's log; Start and Stop run it.
 // A stack started outside Herdr still lights up, it just has no log here.
 // "stg" and "prod" open that repo's remote shell (my `rs` and `rp`) in a new tab;
-// prod asks for a second click.
+// prod asks for a second click, and goes on into the Rails console by itself (console.exp).
 // On top, "Morning start": fast-forwards master in both repos, starts the stacks that are
 // not running, and opens the `morning` dialog with what changed overnight. It also runs by
 // itself at my first session of a working day; the forest sprite then offers the brief.
@@ -148,7 +148,10 @@ export default class DevServers extends View {
     }
     this.armed = null;
     // In the repo's own space, opened again when it has none.
-    const folder = `${home()}/${s.folder}`, tab = `${env} ${s.label}`, argv = ["bin/aws/remote-shell", env];
+    // On production I always want the Rails console: console.exp runs the remote shell and
+    // types `bin/rails c` at its first prompt (after the AWS login, which stays mine).
+    const folder = `${home()}/${s.folder}`, tab = `${env} ${s.label}`,
+      argv = env === "production" ? ["/usr/bin/expect", `${appHome()}/mods/dev-servers/console.exp`, env] : ["bin/aws/remote-shell", env];
     const space = spaces().find((x) => x.name === s.folder || (x.folder ?? "").replace(/\/+$/, "") === folder);
     if (space) run("tab.new", { name: tab, space: space.id, folder, argv });
     else run("space.new", { name: s.folder, folder, tab, argv });

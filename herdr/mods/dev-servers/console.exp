@@ -1,0 +1,16 @@
+#!/usr/bin/expect -f
+# The remote shell of a repo (bin/aws/remote-shell <env>), with `bin/rails c` typed for me as
+# soon as the shell on the other side shows its first prompt. Everything before that (the AWS
+# login with its "Press Enter") and after it is mine: this only watches for that one prompt.
+#   expect console.exp <env> [program]     program: only to try it out with a stand-in
+set where [lindex $argv 0]
+set program [expr {[llength $argv] > 1 ? [lindex $argv 1] : "bin/aws/remote-shell"}]
+set timeout -1
+spawn -noecho $program $where
+# The window can change size while I work.
+trap { catch { stty rows [stty rows] columns [stty columns] < $spawn_out(slave,name) } } WINCH
+# A shell prompt: "$ " or "# " as the last thing printed.
+interact -o -nobuffer -re {[$#] $} { send "bin/rails c\r"; return }
+interact
+catch wait result
+exit [lindex $result 3]
