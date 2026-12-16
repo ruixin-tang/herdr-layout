@@ -380,3 +380,15 @@ Outside Herdr:
 - `herdr-app do forest-sprite.demo-short`: the short Dutch lesson (as at the office: only the
   Journaal, no quiz, no listening) in 45 seconds. Like `demo`, nothing of it counts.
 - Seen: it started with plan "office" and was done after the 45 seconds; the real streak untouched.
+
+## 16 Dec: a remote shell that ended connects again with Enter
+
+- The stg/prod sessions end after a while (AWS closes an idle one), and getting back took `rp`
+  and `bin/rails c` by hand. `console.exp` now keeps the tab when the session ends: Enter
+  connects again and types `bin/rails c` again, Ctrl+C closes the tab.
+- Not built, on purpose: something that keeps an idle session alive. How long an idle session
+  may last is a security setting of the AWS account, not mine to work around; a longer limit
+  is a question for whoever manages AWS.
+- Tried with the stand-in shell: two rounds (end, Enter, back in the console), Ctrl+C closes.
+  Not seen: a real session timing out (if it hangs instead of ending, nothing is offered).
+  Tabs that were already open still run the old script.
