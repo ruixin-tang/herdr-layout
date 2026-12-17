@@ -98,9 +98,11 @@ export default class Morning extends View {
         return this.row(`pull-${repo}`, !p ? { color: "ansi3", busy: true } : p.ok ? { color: "ansi2" } : p.failed ? { color: "ansi1" } : { hollow: true }, `${label} master`, p ? p.text : "pulling…", t);
       }),
       ...REPOS.map(([repo, label]) => {
-        const s = stacks[repo] ?? { terminal: null, up: [] }, up = s.up.some(Boolean);
-        return this.row(`stack-${repo}`, up ? { color: "ansi2" } : s.terminal || !asked ? { color: "ansi3", busy: true } : { hollow: true }, `${label} stack`,
-          up ? (s.terminal ? "running" : "running, started outside Herdr") : s.terminal ? "starting… (its log: click the name in the sidebar)" : asked ? "not started" : "waits for master", t);
+        // failed: its `mise start` ended with an error (dev-servers shares it; red there too).
+        const s = stacks[repo] ?? { terminal: null, up: [] }, up = s.up.some(Boolean), failed = asked && !up && !s.terminal && Boolean(s.failed);
+        return this.row(`stack-${repo}`, up ? { color: "ansi2" } : s.terminal || !asked ? { color: "ansi3", busy: true } : failed ? { color: "ansi1" } : { hollow: true }, `${label} stack`,
+          up ? (s.terminal ? "running" : "running, started outside Herdr") : s.terminal ? "starting… (its log: click the name in the sidebar)" : !asked ? "waits for master"
+          : failed ? `failed (exit ${s.code}): its log is under "failed: see log" in the sidebar` : "not started", t);
       }),
     ];
   }

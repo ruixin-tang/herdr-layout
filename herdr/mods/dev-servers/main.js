@@ -1,11 +1,13 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, theme, home, run, spaces, agents, checking, shared, setShared, nextCommand, appHome } from "herdr";
+import { exec, theme, home, run, spaces, agents, terminals, notify, checking, shared, setShared, nextCommand, appHome } from "herdr";
 
 // The local dev stacks, in the sidebar: one row per repo with one light (its
 // Rails port answers; `mise start` brings the rest), and its `mise start` kept in a Herdr terminal without a tab (named, so it is
 // found again). The name opens that terminal's log; Start and Stop run it.
 // A stack started outside Herdr still lights up, it just has no log here.
+// A `mise start` that ended by itself with an error turns the light red with "failed: see log"
+// (its log, as the name does), until the next Start. Start leaves out Postgres when one runs already.
 // "stg" and "prod" open that repo's remote shell (my `rs` and `rp`) in a new tab;
 // prod asks for a second click. Both go on into the Rails console by themselves (console.exp).
 // On top, "Morning start": fast-forwards master in both repos, starts the stacks that are
@@ -28,8 +30,14 @@ git fetch -q origin master 2>/dev/null || { echo fetch; exit; }
 git merge -q --ff-only FETCH_HEAD >/dev/null 2>&1 || { echo diverged; exit; }
 echo "ok $(git rev-list --count "$before"..HEAD)"`;
 const LEFT = { missing: "no checkout here", dirty: "left alone: uncommitted changes", fetch: "could not fetch from GitHub", diverged: "left alone: master has commits of its own" };
-// One line per stack: its terminal's address when live ("-" if none), then 1/0 per port.
-const PROBE = STACKS.map((s) => `printf '%s' "$(hc get ${name(s)} 2>/dev/null | jq -r 'select(.state == "live") | .address' 2>/dev/null | grep . || echo -)"; ${s.ports.map(([, p]) => `nc -z -G 1 127.0.0.1 ${p} >/dev/null 2>&1 && printf ' 1' || printf ' 0'`).join("; ")}; echo`).join("; ");
+// About the stack's terminal (`hc get <name>`: the live one, else the newest finished one): its
+// address when live, then the address and exit code of one that ended by itself with an error.
+// Not an error: the row's Stop (it labels the terminal first), a Ctrl+C (130), a restart of herdr-core.
+const LAST = `if .state == "live" then .address + " - -" elif .reason == "exited" and (.exit_code // 0) != 0 and .exit_code != 130 and .labels["dev-servers.stopped"] == null then "- " + .address + " " + (.exit_code | tostring) else "- - -" end`;
+// One line per stack: live address, failed address, exit code ("-" each if none), then 1/0 per port.
+const PROBE = STACKS.map((s) => `printf '%s' "$(hc get ${name(s)} 2>/dev/null | jq -r '${LAST}' 2>/dev/null | grep . || echo '- - -')"; ${s.ports.map(([, p]) => `nc -z -G 1 127.0.0.1 ${p} >/dev/null 2>&1 && printf ' 1' || printf ' 0'`).join("; ")}; echo`).join("; ");
+// Prints the stack's `start` task as JSON, only when a Postgres answers on :5432 (else nothing).
+const PG_UP = `nc -z -G 1 127.0.0.1 5432 >/dev/null 2>&1 && exec zsh -lc 'mise tasks info start --json'`;
 
 // "Overnight" starts when I stopped: 17:00 on the last working day, or my last
 // Morning start when that is longer ago (a holiday, a sick day).
@@ -44,6 +52,7 @@ function stoppedAt(last) {
 export default class DevServers extends View {
   init(_props, cx) {
     this.state = {};
+    this.starting = {};
     if (checking()) return;
     this.probe(cx);
     cx.timer.every(10000, (cx) => { this.probe(cx); this.auto(cx); });
@@ -70,8 +79,8 @@ export default class DevServers extends View {
   async look() {
     const r = await exec("sh", ["-c", PROBE]).catch(() => null);
     (r?.stdout ?? "").trim().split("\n").forEach((line, i) => {
-      const [address, ...up] = line.split(" ");
-      if (STACKS[i]) this.state[STACKS[i].key] = { terminal: address === "-" ? null : address, up: up.map((x) => x === "1") };
+      const [address, failed, code, ...up] = line.split(" "), some = (x) => (x && x !== "-" ? x : null);
+      if (STACKS[i]) this.state[STACKS[i].key] = { terminal: some(address), failed: some(failed), code: some(code) && Number(code), up: up.map((x) => x === "1") };
     });
     const now = JSON.stringify(this.state);
     if (now !== this.published) { this.published = now; setShared("dev-servers.state", JSON.parse(now)); }
@@ -85,7 +94,7 @@ export default class DevServers extends View {
     await this.look();
     for (const s of STACKS) {
       const st = this.state[s.key];
-      if (!st?.terminal && !st?.up.some(Boolean)) await exec("hc", this.argv(s)).catch(() => null);
+      if (!st?.terminal && !st?.up.some(Boolean)) await this.launch(s);
     }
     await this.look();
   }
@@ -131,16 +140,72 @@ export default class DevServers extends View {
     if (agents().some((a) => a.status === "working")) this.morning(cx, true);
   }
 
-  argv(s) { return ["run", "--bg", "--no-parent", "--name", name(s), "--cwd", `${home()}/${s.folder}`, "--", "zsh", "-lic", "mise start"]; }
-
-  start(s, cx) {
-    exec("hc", this.argv(s))
-      .catch(() => null).then(() => this.probe(cx));
+  // What the stack's terminal runs: `mise start`, but without its postgres task when a Postgres
+  // answers on :5432 already. Both repos use the one mise Postgres 17.9 (AIS too), and a second
+  // `postgres` dies on its lock file ("postmaster.pid" already exists), which ends the whole
+  // `mise start` at once (17 Dec 2026). The other tasks are read from `start` itself, so a task
+  // added to it comes along. AIS's `start` has no postgres task: it stays `mise start`.
+  async command(s) {
+    const r = await exec("sh", ["-c", PG_UP], { cwd: `${home()}/${s.folder}`, timeout: 20000 }).catch(() => null);
+    let task = null;
+    try { task = JSON.parse(r?.stdout || "null"); } catch { task = null; }
+    const deps = Array.isArray(task?.depends) ? task.depends : [];
+    const plain = deps.every((d) => typeof d === "string" && !d.includes("'")) && !task?.run?.length && !task?.depends_post?.length;
+    const rest = deps.filter((d) => d !== "postgres");
+    if (!plain || !rest.length || rest.length === deps.length) return "mise start";
+    return `echo 'Postgres answers on :5432 already: mise start without its postgres task'; mise run ${rest.map((d) => `'${d}'`).join(" ::: ")}`;
   }
 
-  // Ctrl+C first, so mise stops its tasks itself; the terminal ends with it.
+  // Starts the stack in its named terminal, from Start, the key and Morning start. A failed run is
+  // removed first, so the row forgets it (the name would be free anyway: only live names count).
+  async launch(s) {
+    this.starting[s.key] = true;
+    try {
+      const st = this.state[s.key];
+      if (st?.failed) { await exec("hc", ["rm", st.failed]).catch(() => null); st.failed = null; }
+      const argv = ["run", "--bg", "--no-parent", "--name", name(s), "--cwd", `${home()}/${s.folder}`, "--", "zsh", "-lic", await this.command(s)];
+      const r = await exec("hc", argv).catch((e) => ({ code: 1, stderr: String(e) }));
+      if (r.code) {
+        const out = [r.stderr, r.stdout].map((x) => (x ?? "").trim()).find(Boolean) ?? "";
+        let body = out.split("\n")[0];
+        try { body = JSON.parse(out).error?.message ?? body; } catch { /* plain text */ }
+        notify({ title: `${s.label} did not start`, body, level: "error" });
+      }
+    } finally {
+      delete this.starting[s.key];
+    }
+  }
+
+  start(s, cx) {
+    cx.spawn(async (cx) => { const done = this.launch(s); cx.notify(); await done; await this.look(); cx.notify(); });
+  }
+
+  // Labelled first, so the end is known to be asked for and not shown as failed. Then Ctrl+C,
+  // so mise stops its tasks itself; the terminal ends with it.
   stop(s, cx) {
-    exec("hc", ["keys", name(s), "ctrl+c"]).catch(() => null).then(() => cx.timer.after(3000, (cx) => this.probe(cx)));
+    const t = this.state[s.key]?.terminal ?? name(s);
+    exec("hc", ["label", t, "dev-servers.stopped=1"]).catch(() => null)
+      .then(() => exec("hc", ["keys", t, "ctrl+c"])).catch(() => null).then(() => cx.timer.after(3000, (cx) => this.probe(cx)));
+  }
+
+  // The log of the run that failed. Herdr peeks only at running terminals, so it is shown in a
+  // `less` of its own, in a new terminal that is peeked instead; q or the peek's close ends it,
+  // and it removes itself (--rm). The window knows a new terminal only a moment later. `less`
+  // starts after the peek has resized it (at most 3 s): a resize makes it drop the next key, q.
+  log(s, cx) {
+    const st = this.state[s.key], address = st?.failed;
+    if (!/^[\w/-]+$/.test(address ?? "") || !/^[\w ]+$/.test(s.label)) return;
+    const head = `${s.label}: the mise start that ended with exit ${Number(st.code)} (terminal ${address}). q closes this.`;
+    const script = `w=0; trap 'w=1' WINCH; for i in {1..30}; do (( w )) && break; sleep 0.1; done; { print -r -- '${head}'; print; hc read ${address}; } | less -R +G`;
+    cx.spawn(async (cx) => {
+      const r = await exec("hc", ["run", "--bg", "--no-parent", "--rm", "--json", "--", "zsh", "-lc", script]).catch(() => null);
+      let viewer = null;
+      try { viewer = JSON.parse(r?.stdout || "null")?.address; } catch { viewer = null; }
+      if (!viewer) return;
+      for (let i = 0; i < 30 && !terminals().some((x) => x.address === viewer); i++) await cx.sleep(100);
+      if (terminals().some((x) => x.address === viewer)) run("terminal.peek", { terminal: viewer });
+      else exec("hc", ["kill", viewer]).catch(() => null);
+    });
   }
 
   remote(s, env, cx) {
@@ -181,23 +246,30 @@ export default class DevServers extends View {
   }
 
   row(s, t) {
-    const st = this.state[s.key] ?? { terminal: null, up: [] }, any = st.up.some(Boolean);
+    const st = this.state[s.key] ?? { terminal: null, failed: null, up: [] }, any = st.up.some(Boolean);
+    const starting = Boolean(this.starting[s.key]), busy = Boolean(st.terminal) || starting;
+    // Its last `mise start` ended by itself with an error, and nothing answers: red until the next Start.
+    const failed = Boolean(st.failed) && !busy && !any, why = `\`mise start\` ended with exit ${st.code}`;
+    const showLog = (_e, cx) => this.log(s, cx);
     return h_flex().h(24).flex_none().px(10).gap(6).items_center()
-      .child(div().id(`log-${s.key}`).w(58).flex_none().truncate().text_color(st.terminal ? t.foreground : t.muted)
+      .child(div().id(`log-${s.key}`).w(58).flex_none().truncate().text_color(st.terminal || failed ? t.foreground : t.muted)
         .when(Boolean(st.terminal), (el) => el.cursor_pointer().tooltip("Show its log").on_click(() => { run("terminal.peek", { terminal: st.terminal }); }))
+        .when(failed, (el) => el.cursor_pointer().tooltip(`${why}: show its log`).on_click(showLog))
         .child(s.label))
       .children(s.ports.map(([label, port], i) => div().id(`port-${s.key}-${port}`).size(8).flex_none().rounded(4)
-        .tooltip(`${label} :${port} ${st.up[i] ? "is up" : st.terminal ? "is starting, or failed: click the name for its log" : "is down"}`)
-        // Green: up. Yellow: started here, not answering yet. Hollow: off.
-        .map((el) => (st.up[i] ? el.bg(t.ansi2) : st.terminal ? el.bg(t.ansi3) : el.border(1.5).border_color(t.dim)))))
+        .tooltip(`${label} :${port} ${st.up[i] ? "is up" : failed ? `is down: ${why}` : busy ? "is starting, or failed: click the name for its log" : "is down"}`)
+        // Green: up. Red: its start failed. Yellow: started here, not answering yet. Hollow: off.
+        .map((el) => (st.up[i] ? el.bg(t.ansi2) : failed ? el.bg(t.ansi1) : busy ? el.bg(t.ansi3) : el.border(1.5).border_color(t.dim)))))
+      .when(failed, (el) => el.child(this.link(`failed-${s.key}`, "failed: see log", t.ansi1, t, showLog).tooltip(`${why}: show its log`)))
       .child(div().flex_1())
       .children(REMOTES.map(([label, env]) => {
         const armed = this.armed === `${s.key}-${env}`;
         return this.link(`remote-${s.key}-${env}`, armed ? "sure?" : label, armed ? t.ansi1 : t.dim, t, (_e, cx) => this.remote(s, env, cx));
       }))
       .when(Boolean(st.terminal), (el) => el.child(this.link(`stop-${s.key}`, "Stop", t.muted, t, (_e, cx) => this.stop(s, cx))))
-      .when(!st.terminal && !any, (el) => el.child(this.link(`start-${s.key}`, "Start", t.accent, t, (_e, cx) => this.start(s, cx))))
-      .when(!st.terminal && any, (el) => el.child(div().text_size(10.5).text_color(t.dim).child("outside Herdr")));
+      .when(!busy && !any, (el) => el.child(this.link(`start-${s.key}`, "Start", t.accent, t, (_e, cx) => this.start(s, cx))))
+      .when(starting && !st.terminal, (el) => el.child(div().text_size(10.5).text_color(t.dim).child("starting…")))
+      .when(!busy && any, (el) => el.child(div().text_size(10.5).text_color(t.dim).child("outside Herdr")));
   }
 
   render() {

@@ -32,7 +32,7 @@ Live Herdr files are under `~/.config/herdr-app/`:
 | `mods/forest-sprite` | floating in the sidebar | Pet that reacts to blocked agents, meetings, late trains, the go-home nudge; offers the brief after Morning start ran by itself; also runs the theme switch, the daily backup and the compact layout: a window narrower than 1800 px (the laptop screen) gets the strip at 160 px instead of 260, and the right panel at 312 instead of 368, shared as `compact`: the mountain draws itself smaller, and the weather (a line per place, no bars), trains (the next train I can catch) and agenda (what is on now or next) blocks make themselves one line each; a click on the line shows the whole block, its "less" link folds it again (not kept over a restart). `forest-sprite.compact` switches by hand. Shortcut training (`shortcuts.js`): when I change space or tab, open a tab, split or zoom by clicking, it shows the key for it for 8 seconds and how often I clicked today; done by key, a short cheer with the key. It tells the two apart by a mouse press in the 1.5 seconds before; keys are read from `keys.json`; counts in shared `shortcuts.today`. Going to an agent that needs me, opening My work and starting a stack by clicking are answered with my own keys. |
 | `mods/dutch` | dialog | The Dutch lesson. When the calendar's "Dutch" event starts, the sprite opens it nearly as large as the window. **At the office** (weather mod's `my-work.place`): the NOS Journaal in Makkelijke Taal for 8 minutes, then done (train). **At home**: the whole episode, then a quiz of 5 of its words (a wrong one comes back), then 6 minutes of Dutch Today on Xitun. The video opens by itself in a new Chrome window over the dialog; `cover.swift` (built into `data/dutch/cover`) covers every other screen and shows the word list there, large (`cover shot <words.json> <png>` draws that cover into a picture). Word list: `words.sh` (run by the sprite once a day) finds the last episode from before today on npo.nl, reads its public subtitles and asks `claude -p --model haiku` for 16 hard words (minute, English, Chinese) into `data/dutch/words.json`; the helper now and then refuses a text with names in it (Floryn data rule); Ruixin: that is fine. The script tries three times, the sprite three times a day, and without a list the lesson opens the page of episodes and has no quiz. After a lesson the list is copied to `learned.json`: the next morning before 12 the sprite opens a quiz of 8 of them once (`forest-sprite.refresh` again), missed ones first, and every 20 minutes the sprite shows one for a minute (hover: meaning). `forest-sprite.words` shows the list with sentences. Back from a water break, the "+1" click also opens the Xitun word cards. Esc snoozes 5 minutes, "Niet vandaag" asks twice and ends the streak. State in shared `dutch`. Ruixin asked for this to be harsh: "I tend to just SKIP it". |
 | `mods/korok` | floating in the sidebar | Cheers when a ticket is done or a PR is merged. |
-| `mods/dev-servers` | sidebar | One light per dev stack (Platform :3000, AIS :4000), start/stop, links to the staging and production remote shells. Also does Morning start: fast-forwards master in `~/floryn` and `~/ais` (only a checkout on master without changes to tracked files), then starts the stacks that are not running. Runs from the "Morning start" row, from `dev-servers.morning`, and by itself on a working day from 06:00 the first time an agent is working. Shares its steps as `morning`. |
+| `mods/dev-servers` | sidebar | One light per dev stack (Platform :3000, AIS :4000), start/stop, red with "failed: see log" when its `mise start` ended with an error, links to the staging and production remote shells. Also does Morning start: fast-forwards master in `~/floryn` and `~/ais` (only a checkout on master without changes to tracked files), then starts the stacks that are not running. Runs from the "Morning start" row, from `dev-servers.morning`, and by itself on a working day from 06:00 the first time an agent is working. Shares its steps as `morning`. |
 | `mods/morning` | dialog | The Morning start brief: the steps above, what changed since 17:00 on the last working day (my PRs merged, reviews asked of me by name, red CI on master or my open PRs), today's meetings and duty. Does no work itself. Sets `morning.seen`. |
 | `mods/evening` | dialog | "Conclude my day": today's recap. My PRs merged and opened today, the reviews I gave today, tickets done today (from the ticket cache), the Dutch lesson. Only reads. Opened by the "Conclude my day" button beside "Morning start" in the sidebar, or `herdr-app do mod.open '{"name":"evening"}'`. |
 | `mods/over9k*` | sidebar, tabs, usage | Third-party, with small edits (My work button, display-only push/pull, `ALWAYS_LISTED` keeps ais listed, `over9k.subs` shares each agent's running subagents for the mountain, the footer row reads "Workspace help & options", and `over9k/claude-statusline.sh` no longer marks Claude as billed by use while plan limits were seen in the last 8 days: a resumed session made the usage block flip to dollars). |
@@ -403,3 +403,34 @@ Outside Herdr:
   Not tried: the case with no tab open (it starts a real remote shell), and production.
 - The rule that tells agents to use it is in `~/.claude/CLAUDE.md` ("When I have to run a script in a
   remote console"): copy the script with `pbcopy`, jump, say what it does; never paste or run it.
+
+## 17 Dec: Start leaves out a running Postgres; a failed start says so
+
+- Platform's Start "did nothing" this morning: floryn's `mise start` also runs its `postgres`
+  task, the shared mise Postgres 17.9 (:5432, AIS uses it too) was running since the day before,
+  the second one died on its lock file ("postmaster.pid" already exists), and the whole
+  `mise start` ended with exit 1 after 0.3 s. The row only knew live terminals, so it showed
+  Start again, and start() swallowed errors.
+- Start, `cmd-shift-s` and Morning start all go through `launch()`. When :5432 answers, the
+  terminal runs `start`'s own depends without `postgres`, read from `mise tasks info start --json`
+  (floryn today: `mise run 'start:*' ::: 'mailpit'`), and its log says so in its first line.
+  AIS's `start` has no postgres task: still `mise start`. With :5432 down it stays `mise start`:
+  Postgres then runs in the Platform terminal, and Platform's Stop stops it for AIS too (as before).
+- A stack whose newest `dev-<repo>` terminal ended by itself with an error (reason "exited", exit
+  code not 0 and not 130) has a red light and "failed: see log"; the morning dialog says
+  "failed (exit N)". Stop labels the terminal `dev-servers.stopped=1` before its Ctrl+C, so a stop
+  never shows as failed. The next Start removes the failed terminal (`hc rm`) and starts anew.
+  A refused `hc run` shows a toast ("Platform did not start").
+- Its log: `terminal.peek` refuses a finished terminal ("no running terminal"), so a new terminal
+  shows `hc read <failed>` in `less` and that one is peeked; q closes it and it removes itself.
+  `less` starts only after the peek has resized the terminal: after a resize, less 668 drops the
+  next key, and q had to be pressed twice.
+- hc, checked: `hc run --name X` works while a finished X exists (names are unique among live
+  terminals only); `hc get X` gives the live one, else the newest finished one; labels stay on a
+  finished terminal; a Ctrl+C'd `mise start` ends with exit 130.
+- Seen, with a temporary third stack in a scratch folder (removed again): the red row, the log in
+  a peek closed with one q, Start clearing it and starting without a failing postgres task, Stop
+  leaving it plain, `dev-servers.start-all` replacing a failed run while Platform and AIS kept their
+  terminals, the toast. Clicks were run through temporary commands, not the mouse. Not seen:
+  Platform or AIS themselves failing or starting (not touched), the morning dialog's failed line,
+  a start with :5432 down.
