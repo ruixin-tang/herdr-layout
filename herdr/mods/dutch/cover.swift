@@ -132,6 +132,10 @@ if args[1] == "news" {
   let w = min(window.width - 80, max(900, window.width * 0.7)), top = window.minY + 40, bottom = window.maxY - 120
   let left = window.midX - w / 2
   hush()
+  // Herdr first: on the laptop alone my own Chrome window fills the same screen, and when I was in
+  // it the page opened over Chrome with Herdr (the dialog, its countdown) hidden behind both.
+  _ = osascript("tell application \"Herdr\" to activate")
+  Thread.sleep(forTimeInterval: 0.3)
   let (status, id) = osascript("""
   tell application "Google Chrome"
     set w to make new window

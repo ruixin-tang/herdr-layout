@@ -474,3 +474,12 @@ Outside Herdr:
 - In Wierden no trains at all: the trains block does not show, plans nothing for an
   appointment and does not ask NS (`noTrains` in `mods/trains`). Seen: the mod loads; not
   seen: an appointment with a location on a Wierden day.
+
+## 21 Dec: Dutch lesson on the laptop screen alone
+
+- Ruixin: with only the laptop screen the lesson showed only the NOS page, Herdr was gone.
+- Measured: the video window lands right (1013x789 over the middle of the 1448-wide Herdr window). My guess at the
+  cause: on the laptop my own Chrome window fills the same screen, and when I am in it the video opens over Chrome
+  while Herdr stays behind it. At the office that Chrome window is on another screen.
+- `cover.swift` "news" now activates Herdr first, then opens the video window. Not reproduced: I could not put
+  Chrome in front of Herdr from a script, so the fix is only seen in the case that already worked.
