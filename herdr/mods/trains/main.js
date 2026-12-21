@@ -28,6 +28,9 @@ const SHOWN = 4, LATE = 5, SHOW_FROM = "15:00", SHOW_UNTIL = "18:30", ALERT_FROM
 // The stations on the way home: a disruption counts when it names two or more of them.
 const ROUTE = ["HT", "VG", "BTL", "BET", "EHS", "EHV"];
 const BLOCK = "trains";
+// The other home office (the weather mod says where I am, shared "my-work.where"): there I do
+// not travel by train, so nothing is planned, shown or asked from NS.
+const noTrains = () => shared("my-work.where") === "Wierden";
 // Today's meetings with their typed location ("place"), written by the Claude Code mod `my-tickets`.
 const MEETINGS = `${home()}/.cache/my-work/meetings.json`;
 const AHEAD = 4, EARLY = 10 * 60000;
@@ -90,7 +93,7 @@ export default class Trains extends View {
   // As high as what it shows; away altogether outside its hours and at home, unless an appointment calls.
   fit() {
     const now = new Date().toTimeString().slice(0, 5);
-    const shown = Boolean(this.trip) || (now >= SHOW_FROM && (now < SHOW_UNTIL || Boolean(this.elsewhere())) && shared("my-work.place") !== "home");
+    const shown = !noTrains() && (Boolean(this.trip) || (now >= SHOW_FROM && (now < SHOW_UNTIL || Boolean(this.elsewhere())) && shared("my-work.place") !== "home"));
     run(shown ? "layout.show" : "layout.hide", { id: BLOCK });
     const picking = this.picking ? 30 + (this.matches ? Math.max(1, this.matches.length) * 22 : 0) : 0;
     // Compact (the laptop screen): one line, the next train I can still catch; a click
@@ -103,7 +106,8 @@ export default class Trains extends View {
   load(cx) {
     cx.spawn(async (cx) => {
       const [from, fromName] = START[shared("my-work.place") === "home" ? "home" : "away"];
-      const trip = await this.appointment();
+      // In the other home office: no trains at all, not for an appointment either.
+      const trip = noTrains() ? null : await this.appointment();
       this.trip = trip && trip.code !== from ? { ...trip, from: fromName } : null;
       // Hidden (at home, or outside its hours): the sprite has nothing to say about trains either.
       // Without this the last alert stayed until the block next showed, so through the next day at home.
@@ -197,6 +201,8 @@ export default class Trains extends View {
     // Home or not changed (a click on the weather block): hide or show at once, not at the next load.
     const place = shared("my-work.place");
     if (place !== this.place) { this.place = place; if (!checking()) this.fit(); }
+    const where = shared("my-work.where");
+    if (where !== this.where) { this.where = where; if (!checking()) this.fit(); }
     if (compact) {
       const list = this.trains ?? [], next = list.find((x) => !x.cancelled && x.leaves - Date.now() >= WALK) ?? list[0];
       return h_flex().id("trains").size_full().min_h(0).rounded(10).overflow_hidden().items_center().cursor_pointer().on_click((_e, cx) => { this.open = true; cx.notify(); }).bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)

@@ -471,3 +471,6 @@ Outside Herdr:
   one day, whatever the network: `herdr-app do weather.today-other` (or `today-home`,
   `today-away`; `today-auto` takes it back). The label then says "(today)". Set for 21 Dec.
   On the Wierden wifi itself, `weather.here-other` marks that network for good.
+- In Wierden no trains at all: the trains block does not show, plans nothing for an
+  appointment and does not ask NS (`noTrains` in `mods/trains`). Seen: the mod loads; not
+  seen: an appointment with a location on a Wierden day.
