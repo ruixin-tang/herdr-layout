@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, theme, run, shared, setShared, checking } from "herdr";
+import { exec, theme, run, shared, setShared, checking, nextCommand } from "herdr";
 
 // The weather where I work and where I live, above the agenda: now, and the
 // next two hours of rain as 24 five-minute bars. The rain comes from Buienradar,
@@ -9,12 +9,18 @@ import { exec, theme, run, shared, setShared, checking } from "herdr";
 // At home the first place (work) is left out, and the trains block hides: "home"
 // is any network I marked as such with the label at the bottom. A network is
 // known by its router (address and hardware address); macOS keeps its name secret.
-// Where I am goes to the other mods through shared "my-work.place", and the sky
+// The label goes round three: "not at home" (the office, or on the way), "at home", and
+// "home office: Wierden" (the other place I work from: counts as home for the other mods).
+// Where I am goes to the other mods through shared "my-work.place" ("home" or "away"; the
+// town itself in "my-work.where"), and the sky
 // over where I am through shared "weather.sky": { rise, set, mm, snow, cloud, outlook }
 // (the mountain strip draws it, the trains' nudge quotes the outlook).
 // In the compact layout (shared "compact", on the laptop screen) each place is one line,
 // without its bars; a click shows the whole block, "less" makes it small again.
-const PLACES = [["Den Bosch", 51.6978, 5.3037], ["Eindhoven", 51.4416, 5.4697]];
+// The office, home, and the other home office (OTHER): there I work as at home (no trains, the
+// long Dutch lesson), with that town's weather above home's.
+const PLACES = [["Den Bosch", 51.6978, 5.3037], ["Eindhoven", 51.4416, 5.4697], ["Wierden", 52.3592, 6.5933]];
+const OFFICE = "Den Bosch", HOME = "Eindhoven", OTHER = "Wierden";
 const URL = `https://api.open-meteo.com/v1/forecast?latitude=${PLACES.map((p) => p[1]).join(",")}&longitude=${PLACES.map((p) => p[2]).join(",")}`
   + "&current=temperature_2m,weather_code,cloud_cover&daily=sunrise,sunset&forecast_days=1&timezone=Europe%2FAmsterdam";
 // One answer per place, 24 lines "077|15:20": the time and a strength, 10 ^ ((n - 109) / 32) mm an hour.
@@ -34,21 +40,49 @@ export default class Weather extends View {
   init(_props, cx) {
     this.places = null; this.at = null; this.failed = false;
     this.network = ""; this.homes = JSON.parse(localStorage.getItem("homes") ?? "[]");
+    // The networks of the other home office.
+    this.others = JSON.parse(localStorage.getItem("others") ?? "[]");
     if (checking()) return;
     this.load(cx);
     cx.timer.every(300000, (cx) => this.load(cx));
+    // `weather.here-home`, `weather.here-other`, `weather.here-away`: what the label's click
+    // does, by command (on the laptop the label only shows with the block opened).
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const c = await nextCommand();
+        if (/^here-(home|other|away)$/.test(c ?? "")) this.mark(c.slice(5));
+        cx.notify();
+      }
+    });
   }
 
   atHome() { return Boolean(this.network) && this.homes.includes(this.network); }
+  atOther() { return Boolean(this.network) && !this.atHome() && this.others.includes(this.network); }
+  // The town I am in, and the towns whose weather shows: where I am first, home after it.
+  here() { return this.atHome() ? HOME : this.atOther() ? OTHER : OFFICE; }
+  shown() { return (this.atHome() ? [HOME] : [this.here(), HOME]).map((name) => (this.places ?? []).find((p) => p.name === name)).filter(Boolean); }
+
+  // This network is "home", "other" (the other home office) or "away" (neither).
+  mark(what) {
+    if (!this.network) return;
+    const rest = (list) => list.filter((n) => n !== this.network);
+    this.homes = what === "home" ? [...rest(this.homes), this.network] : rest(this.homes);
+    this.others = what === "other" ? [...rest(this.others), this.network] : rest(this.others);
+    localStorage.setItem("homes", JSON.stringify(this.homes)); localStorage.setItem("others", JSON.stringify(this.others));
+    this.settle();
+    const p = (this.places ?? []).find((x) => x.name === this.here());
+    if (p) setShared("weather.sky", { rise: p.rise, set: p.set, mm: Math.round((p.rain[0]?.mm ?? 0) * 10) / 10, snow: p.snow, cloud: p.cloud, outlook: this.outlook(p) });
+  }
 
   // Says where I am, and makes the block as high as the places it shows.
   settle() {
-    const place = this.atHome() ? "home" : "away";
+    const place = this.atHome() || this.atOther() ? "home" : "away";
     // Away again: the trains block hid itself at home and does not run hidden, so wake it here.
     // It hides again by itself when it is not its hour.
     if (shared("my-work.place") === "home" && place === "away") run("layout.show", { id: "trains" });
     if (shared("my-work.place") !== place) setShared("my-work.place", place);
-    const n = place === "home" ? PLACES.length - 1 : PLACES.length;
+    if (shared("my-work.where") !== this.here()) setShared("my-work.where", this.here());
+    const n = this.atHome() ? 1 : 2;
     run("layout.resize", { id: BLOCK, px: this.compact ? n * 28 + 8 : n * ROW + 26 });
   }
 
@@ -68,7 +102,7 @@ export default class Weather extends View {
           return { name: PLACES[i][0], temp: Math.round(d.current.temperature_2m), sky: now, rain, snow,
             rise: Date.parse(d.daily.sunrise[0]), set: Date.parse(d.daily.sunset[0]), cloud: d.current.cloud_cover ?? 0 };
         });
-        const here = this.places[this.atHome() ? this.places.length - 1 : 0];
+        const here = this.places.find((p) => p.name === this.here()) ?? this.places[0];
         setShared("weather.sky", { rise: here.rise, set: here.set, mm: Math.round((here.rain[0]?.mm ?? 0) * 10) / 10, snow: here.snow, cloud: here.cloud, outlook: this.outlook(here) });
         this.at = Date.now(); this.failed = false;
       } catch { this.failed = true; }
@@ -110,18 +144,19 @@ export default class Weather extends View {
     // The block follows the layout going compact or back.
     if (compact !== this.compact) { this.compact = compact; if (!checking()) this.settle(); }
     return v_flex().id("weather").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
-      .children((this.places ?? []).slice(this.atHome() ? 1 : 0).map((p) => this.place(p, t, compact)))
+      .children(this.shown().map((p) => this.place(p, t, compact)))
       .when(compact, (el) => el.justify_center().cursor_pointer().on_click((_e, cx) => { this.open = true; cx.notify(); }))
       .when(!compact, (el) => el.child(h_flex().px(14).items_center().text_size(9.5).text_color(t.dim)
         .child(div().child("now")).when(small, (el) => el.child(div().id("weather-less").px(5).rounded(4).flex_none().cursor_pointer().text_color(t.dim).hover((h) => h.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => { this.open = false; cx.notify(); }).child("less"))).child(div().flex_1())
         // Which this network is; a click says the other.
-        .when(Boolean(this.network), (el) => el.child(div().id("weather-here").px(5).rounded(4).cursor_pointer().tooltip(this.atHome() ? "This network is home: work's weather and the trains are hidden. Click if it is not." : "Click when this network is your home: work's weather and the trains hide here.")
+        .when(Boolean(this.network), (el) => el.child(div().id("weather-here").px(5).rounded(4).cursor_pointer().tooltip(this.atHome() ? `This network is home: work's weather and the trains are hidden. Click if it is the home office in ${OTHER}.` : this.atOther() ? `This network is the home office in ${OTHER}: its weather, no trains. Click if it is neither that nor home.` : "Click when this network is your home: work's weather and the trains hide here. Click once more for the home office.")
           .hover((h) => h.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => {
-            this.homes = this.atHome() ? this.homes.filter((n) => n !== this.network) : [...this.homes, this.network];
-            localStorage.setItem("homes", JSON.stringify(this.homes)); this.settle(); cx.notify();
+            // Round three: not at home → at home → the other home office → not at home.
+            this.mark(this.atHome() ? "other" : this.atOther() ? "away" : "home");
+            cx.notify();
           })
-          .child(this.atHome() ? "at home" : "not at home")))
+          .child(this.atHome() ? "at home" : this.atOther() ? `home office: ${OTHER}` : "not at home")))
         .child(div().flex_1()).child(div().child(this.failed ? "weather not reached" : "+2 h"))))
       .when(!this.places, (el) => el.child(div().px(14).py(8).text_size(11).text_color(t.dim).child(this.failed ? "The weather service did not answer." : "Fetching the weather…")));
   }

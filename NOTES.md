@@ -453,3 +453,16 @@ Outside Herdr:
   itself (it was below the fold), a click on "Block" / "Unblock". Sessions opened before today
   still write the list without `blocked`, so "Blocked in Notion" can come and go until they are
   restarted; "Blocked by me" does not depend on them.
+
+## 21 Dec: a second home office (Wierden)
+
+- Working from Wierden the panels said "not at home", as if I were at the office. The weather
+  mod now knows three kinds of network: home (Eindhoven), the other home office (Wierden), and
+  neither. The label at the bottom of the weather block goes round the three; by command:
+  `herdr-app do weather.here-other` (or `here-home`, `here-away`).
+- In Wierden: its weather above Eindhoven's (no Den Bosch), the sky over the mountain is
+  Wierden's, and for the other mods it counts as home ("my-work.place" is "home", the town is
+  in "my-work.where"): no trains block, the long Dutch lesson.
+- Seen: this network marked, the block showing Wierden and Eindhoven. Not seen: the trains
+  block staying away this afternoon, today's lesson as the long one. Not handled: trains for an
+  appointment still leave from Eindhoven when I am in Wierden.
