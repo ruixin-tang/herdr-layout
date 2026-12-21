@@ -66,7 +66,13 @@ type Row = {
   owner: string | null
   reviewer: string | null
   project: string | null
+  label: string | null
+  tags: string | null
 }
+
+// The label "Blocked" (or the tag "blocked"): the ticket cannot go on now.
+const isBlocked = (label: string | null, tags: string | null): boolean =>
+  /"Blocked"/.test(label ?? '') || /"blocked"/.test(tags ?? '')
 
 type GhPr = {
   number: number
@@ -201,7 +207,7 @@ const loadPickup = async ($: EngineInterface, now: number): Promise<void> => {
       type: row.type,
       owner: await namesOf($, row.owner),
       project: projects[i],
-      blocked: /"Blocked"/.test(row.label ?? '') || /"(blocked|blocker)"/.test(row.tags ?? ''),
+      blocked: isBlocked(row.label, row.tags),
       urgent: /SPOED/.test(row.label ?? ''),
     })
   }
@@ -227,6 +233,7 @@ const loadTickets = async ($: EngineInterface): Promise<Ticket[]> => {
   const statuses = OPEN_STATUSES.map(() => '?').join(', ')
   const query = `SELECT url, "userDefined:ID" AS id, "Task summary" AS title, "Status" AS status,
       "Owner" AS owner, "Reviewer" AS reviewer, "${PROJECT}" AS project,
+      "Label" AS label, "Tags" AS tags,
       "Owner" LIKE ? AS is_owner, "Reviewer" LIKE ? AS is_reviewer, "Pairbuddy" LIKE ? AS is_pairbuddy
     FROM "${TICKETS}"
     WHERE "Status" IN (${statuses})
@@ -255,6 +262,7 @@ const loadTickets = async ($: EngineInterface): Promise<Ticket[]> => {
       owner: await namesOf($, row.owner),
       reviewer: await namesOf($, row.reviewer),
       project: projects[i],
+      blocked: isBlocked(row.label, row.tags),
     })
   }
 
@@ -524,6 +532,15 @@ export const register: Register = on => {
     })
     void sync($)
     $.clock.every(REFRESH_MS, () => void sync($))
+    // At the very start of a session Notion is often not connected yet, and that first sync
+    // fails without a trace. Three more tries in the first minute; a fresh cache makes each a no-op.
+    let early = 0
+    $.clock.every(20_000, () => {
+      if (early < 3) {
+        early += 1
+        void sync($)
+      }
+    })
     $.clock.every(ASKED_MS, () => void asked($))
 
     return next(e)

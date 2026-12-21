@@ -10,6 +10,8 @@ export type Ticket = {
   reviewer?: string | null
   // The project the ticket belongs to; null for a normal ticket.
   project?: string | null
+  // The label "Blocked" (or the tag "blocked") in Notion.
+  blocked?: boolean
 }
 
 export type PrKind = 'mine' | 'review'

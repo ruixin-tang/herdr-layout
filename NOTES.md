@@ -434,3 +434,22 @@ Outside Herdr:
   terminals, the toast. Clicks were run through temporary commands, not the mouse. Not seen:
   Platform or AIS themselves failing or starting (not touched), the morning dialog's failed line,
   a start with :5432 down.
+
+## 21 Dec: blocked tickets leave "Requires my action"
+
+- The Notion board has no status "Blocked", so a blocked ticket of mine kept standing under
+  "Requires my action". "My work" has a section "3. Blocked" now (Merging is 4, Waiting for
+  production 5, the team 6). A ticket goes there, and is not counted as "for me", when
+  - it has the label "Blocked" (or the tag "blocked") in Notion: "Blocked in Notion", or
+  - I click "Block" on its row: "Blocked by me", kept in the panel on this Mac only; "Unblock"
+    takes it back.
+- The sync writes `blocked` per ticket (and "Pick up" no longer counts the tag "blocker" as
+  blocked: that tag says the ticket blocks something else).
+- Found on the way: a new session's first sync ran before Notion was connected and failed
+  without a trace, so a session synced only after ten minutes. It now tries three more times
+  in the first minute.
+- Seen: the "Block" links on the rows; a ticket flagged blocked in the list leaving "Requires
+  my action"; a new session writing `blocked` for every ticket. Not seen: the Blocked section
+  itself (it was below the fold), a click on "Block" / "Unblock". Sessions opened before today
+  still write the list without `blocked`, so "Blocked in Notion" can come and go until they are
+  restarted; "Blocked by me" does not depend on them.

@@ -10,8 +10,10 @@ const CACHE = `${home()}/.cache/my-work/tickets.json`;
 // every 15 seconds) fetches the tickets from Notion at once. ASK_MS: how long I wait for that.
 const REQUEST = `${home()}/.cache/my-work/refresh.json`, ASK_MS = 60000;
 const ROLE = { owner: "Owner", reviewer: "Reviewer", pairbuddy: "Pairbuddy" };
+// "blocked": a ticket that cannot go on now, by the label Blocked (or the tag blocked) in Notion, or held here
+// with "Block" on its row (kept on this Mac only). It is not mine to act on and not counted.
 // "merging": in the merge queue. "production": merged, not on production yet (once it is live it leaves the list).
-const SECTIONS = [["action", "Requires my action"], ["waiting", "Waiting for others"], ["merging", "Merging"], ["production", "Waiting for production"], ["team", "Asked of the whole team"]];
+const SECTIONS = [["action", "Requires my action"], ["waiting", "Waiting for others"], ["blocked", "Blocked"], ["merging", "Merging"], ["production", "Waiting for production"], ["team", "Asked of the whole team"]];
 const PR_FIELDS = "--json=number,title,url,isDraft,state,repository";
 // Where a picked-up ticket or review starts: the Home Repo, whatever repo it is in. From there the
 // agent reaches every repo (repos/<name>), the shared skills and my rules.
@@ -90,6 +92,8 @@ export default class MyWork extends View {
     this.reviewed = []; this.known = stored("actionKnown"); this.fresh = stored("actionNew") ?? [];
     this.tab = "tickets"; this.tickets = []; this.ticketsAt = null; this.prs = []; this.prsAt = null; this.prsError = null;
     this.folded = {}; this.ticketPrs = {}; this.ci = {};
+    // The tickets I hold as blocked myself (their urls), beside the ones Notion says are.
+    this.held = stored("held") ?? [];
     // Per PR url: its branch and the review threads waiting for my answer; per branch: its worktree; per merged PR url: where it is.
     this.pull = {}; this.trees = {}; this.shipped = {}; this.recaps = []; this.recapAt = null;
     // Merged PRs known to be on production, and the ones whose deploy instructions I ticked off.
@@ -145,15 +149,15 @@ export default class MyWork extends View {
     const done = (x) => (x.goneAt || x.status === "Review") && this.ticketPrs[x.id]?.note === "merged" ? !landing(x) : Boolean(x.goneAt);
     const ticketRows = [...this.tickets, ...this.past].filter((x) => !done(x)).map((x) => {
       const pr = this.ticketPrs[x.id] ?? null;
-      if (landing(x) && (x.goneAt || x.status === "Review")) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "production", meta: `${ROLE[x.role] ? `${ROLE[x.role]} · ` : ""}${x.goneAt ? "Done" : x.status} · PR: merged · not on production yet`, people: people(x), pr, ticket: true, project: x.project, role: x.role };
-      if (pr && reviews.some((p) => p.url === pr.url && p.side === "action")) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "action", meta: `${ROLE[x.role]} · review requested`, people: people(x), pr, ticket: true, project: x.project, role: "reviewer" };
+      if (landing(x) && (x.goneAt || x.status === "Review")) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "production", meta: `${ROLE[x.role] ? `${ROLE[x.role]} · ` : ""}${x.goneAt ? "Done" : x.status} · PR: merged · not on production yet`, people: people(x), pr, ticket: true, project: x.project, held: x.blocked ? "notion" : this.held.includes(x.url) ? "mine" : null, role: x.role };
+      if (pr && reviews.some((p) => p.url === pr.url && p.side === "action")) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: "action", meta: `${ROLE[x.role]} · review requested`, people: people(x), pr, ticket: true, project: x.project, held: x.blocked ? "notion" : this.held.includes(x.url) ? "mine" : null, role: "reviewer" };
       // My ticket with an open PR of mine: GitHub says whose move it is, not the ticket's status
       // (DIL-1271 stood in Doing while its PR was waiting for the reviewer).
       // A ticket I review, not asked (again) on GitHub: my review is in, so it waits for the author.
-      if (x.role === "reviewer" && pr && this.reviewed.includes(pr.url)) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: this.reviewedQueue?.[pr.url] ? "merging" : "waiting", meta: `${ROLE[x.role]} · ${x.status} · PR: ${this.reviewedQueue?.[pr.url] ? (QUEUE[this.reviewedQueue[pr.url]] ?? "In merge queue").toLowerCase() : "my review is in"}`, people: people(x), pr, ticket: true, project: x.project, role: x.role };
+      if (x.role === "reviewer" && pr && this.reviewed.includes(pr.url)) return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, String(pr.number)], url: x.url, title: x.title, side: this.reviewedQueue?.[pr.url] ? "merging" : "waiting", meta: `${ROLE[x.role]} · ${x.status} · PR: ${this.reviewedQueue?.[pr.url] ? (QUEUE[this.reviewedQueue[pr.url]] ?? "In merge queue").toLowerCase() : "my review is in"}`, people: people(x), pr, ticket: true, project: x.project, held: x.blocked ? "notion" : this.held.includes(x.url) ? "mine" : null, role: x.role };
       const own = x.role === "owner" && pr ? this.prs.find((p) => p.url === pr.url && p.role !== "reviewer" && !p.merged) : null;
-      return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, ...(pr ? [String(pr.number)] : [])], url: x.url, title: x.title, side: own ? own.side : ticketSide(x), meta: `${ROLE[x.role]} · ${x.status}${own ? ` · PR: ${own.meta.toLowerCase()}` : ""}`, people: people(x), pr, ticket: true, project: x.project, role: x.role };
-    });
+      return { id: `DIL-${x.id}`, keys: [`dil[- ]?${x.id}`, ...(pr ? [String(pr.number)] : [])], url: x.url, title: x.title, side: own ? own.side : ticketSide(x), meta: `${ROLE[x.role]} · ${x.status}${own ? ` · PR: ${own.meta.toLowerCase()}` : ""}`, people: people(x), pr, ticket: true, project: x.project, held: x.blocked ? "notion" : this.held.includes(x.url) ? "mine" : null, role: x.role };
+    }).map((r) => (r.held && (r.side === "action" || r.side === "waiting") ? { ...r, side: "blocked", meta: `${r.held === "notion" ? "Blocked in Notion" : "Blocked by me"} · ${r.meta}` } : r));
     return [...ticketRows, ...reviews.filter((p) => !ticketRows.some((x) => x.pr?.url === p.url)), ...this.prs.filter((p) => p.steps)];
   }
 
@@ -456,6 +460,13 @@ export default class MyWork extends View {
           this.deployDone = [...this.deployDone, item.url].slice(-50); localStorage.setItem("deployDone", JSON.stringify(this.deployDone));
           this.prs = this.prs.filter((p) => p !== item); this.publish(); cx.notify();
         })))
+        // "Block": this ticket cannot go on now, out of my action list. "Unblock" takes that back
+        // (a ticket blocked in Notion is unblocked there).
+        .when(Boolean(item.ticket) && item.held !== "notion" && (item.held === "mine" || item.side === "action" || item.side === "waiting"), (el) => el.child(
+          this.link(`hold-${item.url}`, item.held ? "Unblock" : "Block", t.dim, t, (_e, cx) => {
+            this.held = item.held ? this.held.filter((u) => u !== item.url) : [...this.held, item.url].slice(-100);
+            localStorage.setItem("held", JSON.stringify(this.held)); this.publish(); cx.notify();
+          })))
         .when(!trail, (el) => el.child(hand)))
       // Who else is on the ticket: its reviewer, or its owner when I review it.
       .when(Boolean(item.people), (el) => el.child(div().pl(34).text_size(11).text_color(item.people === "No reviewer yet" ? t.dim : t.muted).truncate().child(item.people)))
