@@ -42,6 +42,7 @@ export default class Weather extends View {
     this.network = ""; this.homes = JSON.parse(localStorage.getItem("homes") ?? "[]");
     // The networks of the other home office.
     this.others = JSON.parse(localStorage.getItem("others") ?? "[]");
+    this.said = JSON.parse(localStorage.getItem("said") ?? "null");
     if (checking()) return;
     this.load(cx);
     cx.timer.every(300000, (cx) => this.load(cx));
@@ -51,13 +52,22 @@ export default class Weather extends View {
       for (;;) {
         const c = await nextCommand();
         if (/^here-(home|other|away)$/.test(c ?? "")) this.mark(c.slice(5));
+        // `weather.today-other` (or -home, -away): where I am today, whatever the network is.
+        // `weather.today-auto` takes it back.
+        if (/^today-(home|other|away|auto)$/.test(c ?? "")) {
+          this.said = c === "today-auto" ? null : { day: new Date().toDateString(), what: c.slice(6) };
+          localStorage.setItem("said", JSON.stringify(this.said)); this.sky();
+        }
         cx.notify();
       }
     });
   }
 
-  atHome() { return Boolean(this.network) && this.homes.includes(this.network); }
-  atOther() { return Boolean(this.network) && !this.atHome() && this.others.includes(this.network); }
+  // Said for today only ("today-other"): it wins over the network, which says nothing on my
+  // phone's hotspot (that one travels with me). Tomorrow the network decides again.
+  today() { return this.said?.day === new Date().toDateString() ? this.said.what : null; }
+  atHome() { return this.today() ? this.today() === "home" : Boolean(this.network) && this.homes.includes(this.network); }
+  atOther() { return this.today() ? this.today() === "other" : Boolean(this.network) && !this.homes.includes(this.network) && this.others.includes(this.network); }
   // The town I am in, and the towns whose weather shows: where I am first, home after it.
   here() { return this.atHome() ? HOME : this.atOther() ? OTHER : OFFICE; }
   shown() { return (this.atHome() ? [HOME] : [this.here(), HOME]).map((name) => (this.places ?? []).find((p) => p.name === name)).filter(Boolean); }
@@ -69,6 +79,11 @@ export default class Weather extends View {
     this.homes = what === "home" ? [...rest(this.homes), this.network] : rest(this.homes);
     this.others = what === "other" ? [...rest(this.others), this.network] : rest(this.others);
     localStorage.setItem("homes", JSON.stringify(this.homes)); localStorage.setItem("others", JSON.stringify(this.others));
+    this.sky();
+  }
+
+  // Where I am changed: the block and the sky over the mountain follow at once.
+  sky() {
     this.settle();
     const p = (this.places ?? []).find((x) => x.name === this.here());
     if (p) setShared("weather.sky", { rise: p.rise, set: p.set, mm: Math.round((p.rain[0]?.mm ?? 0) * 10) / 10, snow: p.snow, cloud: p.cloud, outlook: this.outlook(p) });
@@ -156,7 +171,7 @@ export default class Weather extends View {
             this.mark(this.atHome() ? "other" : this.atOther() ? "away" : "home");
             cx.notify();
           })
-          .child(this.atHome() ? "at home" : this.atOther() ? `home office: ${OTHER}` : "not at home")))
+          .child(`${this.atHome() ? "at home" : this.atOther() ? `home office: ${OTHER}` : "not at home"}${this.today() ? " (today)" : ""}`)))
         .child(div().flex_1()).child(div().child(this.failed ? "weather not reached" : "+2 h"))))
       .when(!this.places, (el) => el.child(div().px(14).py(8).text_size(11).text_color(t.dim).child(this.failed ? "The weather service did not answer." : "Fetching the weather…")));
   }

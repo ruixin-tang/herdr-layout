@@ -466,3 +466,8 @@ Outside Herdr:
 - Seen: this network marked, the block showing Wierden and Eindhoven. Not seen: the trains
   block staying away this afternoon, today's lesson as the long one. Not handled: trains for an
   appointment still leave from Eindhoven when I am in Wierden.
+- In Wierden I was on my phone's hotspot, and that network travels with me: marking it as
+  Wierden would be wrong everywhere else. Taken off again (`weather.here-away`). Instead, for
+  one day, whatever the network: `herdr-app do weather.today-other` (or `today-home`,
+  `today-away`; `today-auto` takes it back). The label then says "(today)". Set for 21 Dec.
+  On the Wierden wifi itself, `weather.here-other` marks that network for good.
