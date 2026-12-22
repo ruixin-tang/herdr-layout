@@ -483,3 +483,8 @@ Outside Herdr:
   while Herdr stays behind it. At the office that Chrome window is on another screen.
 - `cover.swift` "news" now activates Herdr first, then opens the video window. Not reproduced: I could not put
   Chrome in front of Herdr from a script, so the fix is only seen in the case that already worked.
+
+## 22 Dec: free days for Dutch
+
+- Fri 25 Dec (public holiday) and Mon 28 Dec to Fri 1 Jan (holiday week) are free days: no lesson, the streak stays.
+  Set with `forest-sprite.free-<date>`; `forest-sprite.unfree-<date>` takes one back.
