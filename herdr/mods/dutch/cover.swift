@@ -162,7 +162,7 @@ if args[1] == "news" {
   // Herdr first: on the laptop alone my own Chrome window fills the same screen, and when I was in
   // it the page opened over Chrome with Herdr (the dialog, its countdown) hidden behind both.
   _ = osascript("tell application \"Herdr\" to activate")
-  Thread.sleep(forTimeInterval: 0.3)
+  Thread.sleep(forTimeInterval: 0.6)
   let (status, id) = osascript("""
   tell application "Google Chrome"
     set w to make new window
@@ -173,20 +173,6 @@ if args[1] == "news" {
   end tell
   """)
   if status == 0 { try? id.write(toFile: memo, atomically: true, encoding: .utf8) }
-  // Herdr was asked to the front just before, and that sometimes lands after Chrome's: then the page
-  // sits behind Herdr. Look which of the two is in front, and ask Chrome again while it is not.
-  let chromeInFront = { () -> Bool in
-    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-    let first = all.first { ($0[kCGWindowLayer as String] as? Int) == 0 && ["Herdr", "Google Chrome"].contains($0[kCGWindowOwnerName as String] as? String ?? "") }
-    return (first?[kCGWindowOwnerName as String] as? String) == "Google Chrome"
-  }
-  for _ in 0..<5 where status == 0 {
-    Thread.sleep(forTimeInterval: 0.5)
-    if chromeInFront() { break }
-    _ = osascript("tell application \"Google Chrome\"\nset index of (first window whose id is \(id)) to 1\nactivate\nend tell")
-    let open = Process(); open.executableURL = URL(fileURLWithPath: "/usr/bin/open"); open.arguments = ["-a", "Google Chrome"]
-    try? open.run(); open.waitUntilExit()
-  }
   exit(status)
 }
 

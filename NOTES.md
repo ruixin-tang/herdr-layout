@@ -488,3 +488,12 @@ Outside Herdr:
 
 - Fri 25 Dec (public holiday) and Mon 28 Dec to Fri 1 Jan (holiday week) are free days: no lesson, the streak stays.
   Set with `forest-sprite.free-<date>`; `forest-sprite.unfree-<date>` takes one back.
+
+## 23/24 Dec: Dutch on one screen, the word list
+
+- With one screen there was no word list at all: it was only drawn on the covered other screens.
+- Now `cover dark` on one screen draws the list as a floating panel on the right of the Herdr window (word, time,
+  meanings under it), and `cover news <url> <words>` keeps the video in the left 60%. With more screens nothing changed.
+- Seen on 24 Dec in the real lesson: video 827 wide on the left in front, panel 544 wide right of it, above every window.
+- Not solved: Herdr itself can still sit behind my own Chrome window. `activate` for Herdr did not bring it forward in
+  that lesson. A retry loop that forced Chrome forward made opening take 19 s and once hung: removed.
