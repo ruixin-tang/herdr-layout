@@ -80,7 +80,7 @@ export default class Dutch extends View {
         // To the end of the episode (and a little for the page to start): one is 7 minutes, the
         // next 9. Only when its length is not known the fixed time.
         this.set({ watchAt: Date.now(), stage: "watch", plan, watchMs: this.words?.seconds && !demo() ? (this.words.seconds + 20) * 1000 : T().watch });
-        cover("news", this.words?.url ?? URL);
+        cover("news", this.words?.url ?? URL, WORDS());
       }
       this.enter();
       cx.notify();
@@ -259,7 +259,7 @@ export default class Dutch extends View {
           .child(div().text_size(14).text_color(t.muted).child(line))
           .child(div().text_size(13).text_color(kept ? t.accent : t.dim).child(demo() ? "Demo: telt niet mee" : kept ? `Reeks: ${streak} ${streak === 1 ? "dag" : "dagen"} achter elkaar` : "Vandaag begint een nieuwe reeks.")))
         .child(h_flex().gap(16).items_center()
-          .when(stage !== "quiz", (el) => el.child(this.button("dutch-again", stage === "listen" ? "Open Xitun opnieuw" : "Open het Journaal opnieuw", t, () => { cover("news", stage === "listen" ? LISTEN_URL : this.words?.url ?? URL); })))
+          .when(stage !== "quiz", (el) => el.child(this.button("dutch-again", stage === "listen" ? "Open Xitun opnieuw" : "Open het Journaal opnieuw", t, () => { cover("news", ...(stage === "listen" ? [LISTEN_URL] : [this.words?.url ?? URL, WORDS()])); })))
           .child(div().text_size(11).text_color(t.dim).child("Esc: over 5 minuten opnieuw (snooze)"))
           .when(stage === "watch" && !demo(), (el) => el.child(h_flex().gap(2).items_center()
             .child(div().text_size(11).text_color(t.dim).child("Later:"))
